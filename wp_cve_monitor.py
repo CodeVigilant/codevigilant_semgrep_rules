@@ -422,10 +422,24 @@ def classify_text_type(text: str) -> str:
 
 
 def fetch_patchstack_disclosures() -> list:
-    """Scrape the Patchstack database listing (most recent disclosures first)."""
+    """Scrape the Patchstack database listing (most recent disclosures first).
+
+    The UNFILTERED listing (/database/) is npm-dominated: on 2026-11-29 the
+    first page held 17 npm rows and only 3 WordPress rows (a ~22 h window),
+    while ?platform=wordpress carried 20 WP rows spanning ~2 days.  Reading
+    the unfiltered page therefore lost every WP advisory older than ~22 h,
+    silently and permanently once the rows scrolled off the page.  Query the
+    WordPress-filtered listing instead.
+
+    `?page=` is ignored by that view (pages 1-3 return byte-identical HTML),
+    so rows are deduped by id and the log line reports unique rows.
+    """
     out = []
+    seen_ids = set()
     for page in range(1, PATCHSTACK_PAGES + 1):
-        url = "https://patchstack.com/database/" + (f"?page={page}" if page > 1 else "")
+        url = "https://patchstack.com/database/?platform=wordpress"
+        if page > 1:
+            url += f"&page={page}"
         html = _fetch_html(url)
         if not html:
             continue
@@ -445,8 +459,12 @@ def fetch_patchstack_disclosures() -> list:
             title = re.sub(r"\s+", " ", title).strip(" |")
             exploited = bool(re.search(r"exploited in the wild|actively exploited", text, re.I))
             version = (re.search(r"<=\s*([\w\.\-]+)", title) or [None, ""])[1]
+            item_id = f"PATCHSTACK-{slug}-{vuln_path[:60]}"
+            if item_id in seen_ids:
+                continue
+            seen_ids.add(item_id)
             out.append({
-                "id": f"PATCHSTACK-{slug}-{vuln_path[:60]}",
+                "id": item_id,
                 "plugin_slug": slug,
                 "kind": kind,
                 "title": title,
