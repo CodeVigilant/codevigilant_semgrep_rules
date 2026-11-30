@@ -1,0 +1,78 @@
+rules:
+  # ============================================================================
+  # STAPLER @QueryParameter VALUE REACHES A PROCESS COMMAND (CWE-78)
+  # Generic shape: a method binds a Stapler request parameter
+  # (`@QueryParameter ... String p`) and that value flows - directly, through a
+  # local concatenation/format, or into an argument list - to
+  # Runtime.exec()/ProcessBuilder. The caller therefore controls (part of) the
+  # command line the server executes, i.e. OS command injection from an HTTP
+  # endpoint. Building the command by concatenation additionally lets an
+  # attacker smuggle extra arguments, because Runtime.exec(String) splits on
+  # whitespace.
+  # Scope: endpoints that also perform an explicit checkPermission()/
+  # checkAnyPermission() are treated as gated and not reported here (the
+  # privileged-caller variant is a configuration hardening issue, not an
+  # unprivileged injection), so this rule targets the reachable case.
+  # Fix: fixed executable + argument list of validated values
+  # (`new ProcessBuilder(fixedPath, "--flag", value)`), plus an allowlist check
+  # on the value. Never concatenate request data into a command string.
+  # ============================================================================
+
+  - id: codevigilant.java.jenkins.command-injection.query-parameter-to-process-command
+    message: >-
+      A Stapler @QueryParameter request value reaches Runtime.exec()/
+      ProcessBuilder in $M(). The caller can influence the command line the
+      server executes (CWE-78 OS command injection). Use a fixed executable with
+      an argument list of validated values instead of building the command from
+      request data.
+    severity: ERROR
+    languages: [java]
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-inside: |
+              $RET $M(..., @QueryParameter(...) $T $V, ...) {
+                ...
+              }
+          - pattern: $V
+    pattern-sanitizers:
+      - patterns:
+          - pattern-inside: |
+              $RET $M(..., @QueryParameter(...) $T $V, ...) {
+                ...
+                checkPermission(...);
+                ...
+              }
+          - pattern: $V
+      - patterns:
+          - pattern-inside: |
+              $RET $M(..., @QueryParameter(...) $T $V, ...) {
+                ...
+                $X.checkPermission(...);
+                ...
+              }
+          - pattern: $V
+      - patterns:
+          - pattern-inside: |
+              $RET $M(..., @QueryParameter(...) $T $V, ...) {
+                ...
+                checkAnyPermission(...);
+                ...
+              }
+          - pattern: $V
+    pattern-sinks:
+      - pattern-either:
+          - pattern: Runtime.getRuntime().exec(...)
+          - pattern: new ProcessBuilder(...)
+          - pattern: $PB.command(...)
+    metadata:
+      category: security
+      cwe: "CWE-78: OS Command Injection"
+      owasp: "A03:2021 - Injection"
+      technology: jenkins
+      confidence: MEDIUM
+      references:
+        - https://www.jenkins.io/doc/developer/security/
+        - https://cwe.mitre.org/data/definitions/78.html
+      source: semgrep-rule-gap
+      license: MIT
