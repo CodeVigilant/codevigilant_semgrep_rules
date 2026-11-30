@@ -80,6 +80,17 @@ def save_state(state: dict):
         json.dump(state, f, indent=2)
 
 
+def parse_state_time(value) -> Optional[datetime]:
+    """Parse `last_check` into an aware UTC datetime, tolerating both Z and offset."""
+    if not value or not isinstance(value, str):
+        return None
+    try:
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
 def http_get_json(url: str, headers: dict = None, timeout: int = 30) -> Optional[dict]:
     req = urllib.request.Request(url, headers=headers or {})
     try:
@@ -126,34 +137,93 @@ def fetch_nvd_wordpress_cves() -> list:
         batch = data.get("vulnerabilities", [])
         fetched += len(batch)
         for v in batch:
-            cve = v.get("cve", {})
-            cve_id = cve.get("id", "")
-            descriptions = cve.get("descriptions", [])
-            desc = ""
-            for d in descriptions:
-                if d.get("lang") == "en":
-                    desc = d.get("value", "")
-                    break
-
-            plugin_slug = extract_plugin_from_cve_desc(desc)
-            vuln_type = classify_cve_type(cve)
-            vuln_pattern = extract_vuln_pattern(desc, vuln_type)
-
-            if plugin_slug and vuln_type != "unknown" and is_wp_extension_desc(desc):
-                vulns.append({
-                    "cve_id": cve_id,
-                    "plugin_slug": plugin_slug,
-                    "title": desc[:200],
-                    "vuln_type": vuln_type,
-                    "vuln_pattern": vuln_pattern,
-                    "description": desc,
-                    "url": f"https://nvd.nist.gov/vuln/detail/{cve_id}",
-                })
+            item = nvd_item_from_record(v.get("cve", {}))
+            if item:
+                vulns.append(item)
         if fetched >= total or not batch:
             break
         start_index += len(batch)
     print(f"[INFO] NVD API: {len(vulns)} WordPress plugin/theme CVEs found")
     return vulns
+
+
+def nvd_item_from_record(cve: dict, require_struct: bool = False) -> Optional[dict]:
+    """Turn one NVD record into a monitor item, or None when it is out of scope.
+
+    `require_struct` is used by the unfiltered gap sweep, where the only
+    trustworthy WordPress signal is the CNA's structured `affected[]` block.
+    """
+    cve_id = cve.get("id", "")
+    desc = ""
+    for d in cve.get("descriptions", []):
+        if d.get("lang") == "en":
+            desc = d.get("value", "")
+            break
+
+    plugin_slug = extract_plugin_from_cve_desc(desc)
+    struct_slug = extract_plugin_from_affected(cve)
+    if require_struct and not struct_slug:
+        return None
+    if not plugin_slug:
+        plugin_slug = struct_slug
+    vuln_type = classify_cve_type(cve)
+    # A structured wordpress.org packageURL/collectionURL is proof of a WP
+    # extension even when the CNA prose never says "WordPress" or "plugin".
+    wp_ext = is_wp_extension_desc(desc) or struct_slug is not None
+    if not (cve_id and plugin_slug and vuln_type != "unknown" and wp_ext):
+        return None
+    return {
+        "cve_id": cve_id,
+        "plugin_slug": plugin_slug,
+        "title": desc[:200],
+        "vuln_type": vuln_type,
+        "vuln_pattern": extract_vuln_pattern(desc, vuln_type),
+        "description": desc,
+        "url": f"https://nvd.nist.gov/vuln/detail/{cve_id}",
+    }
+
+
+def fetch_nvd_structured_gap(since: Optional[datetime], cap_days: int = 3) -> list:
+    """Unfiltered pubStartDate sweep for the gap, kept only when a WP package is named.
+
+    `keywordSearch=WordPress` does not index `collectionURL` or references, so a
+    Patchstack-CNA record whose prose never says "WordPress" is not returned by
+    ANY keyword query (CVE-2026-136010/-129005/-124264 on 2026-11-30 were
+    invisible to both the broad and the exact query).  The gap since the last run
+    is small (a 6 h window is ~220 records), so sweep it raw and filter locally.
+    """
+    if not since:
+        return []
+    end_date = datetime.now(timezone.utc)
+    start_date = max(since, end_date - timedelta(days=cap_days))
+    if (end_date - start_date) < timedelta(minutes=10):
+        return []
+    out, start_index, fetched, total = [], 0, 0, None
+    while True:
+        query = urllib.parse.urlencode({
+            "pubStartDate": start_date.strftime("%Y-%m-%dT%H:%M:%S.000+00:00"),
+            "pubEndDate": end_date.strftime("%Y-%m-%dT%H:%M:%S.000+00:00"),
+            "resultsPerPage": 2000,
+            "startIndex": start_index,
+        })
+        data = http_get_json("https://services.nvd.nist.gov/rest/json/cves/2.0?" + query,
+                             timeout=120)
+        if not data or "vulnerabilities" not in data:
+            print("[WARN] NVD gap sweep failed at startIndex", start_index)
+            break
+        total = data.get("totalResults", 0)
+        batch = data.get("vulnerabilities", [])
+        fetched += len(batch)
+        for v in batch:
+            item = nvd_item_from_record(v.get("cve", {}), require_struct=True)
+            if item:
+                out.append(item)
+        if fetched >= total or not batch:
+            break
+        start_index += len(batch)
+    print(f"[INFO] NVD gap sweep {start_date:%Y-%m-%dT%H:%M}Z→{end_date:%H:%M}Z: "
+          f"{fetched} records, {len(out)} structured WordPress")
+    return out
 
 
 WP_EXT_RE = re.compile(
@@ -171,6 +241,51 @@ def is_wp_extension_desc(desc: str) -> bool:
     return bool(WP_EXT_RE.search(desc)) or (
         "wordpress" in desc.lower() and re.search(r"\b(?:plugin|theme)\b", desc, re.I) is not None
     )
+
+
+def extract_plugin_from_affected(cve: dict) -> Optional[str]:
+    """Slug from the CNA's structured `affected[]` fields.
+
+    Patchstack-CNA prose reads "Insertion of Sensitive Information into
+    Externally-Accessible File ... vulnerability in Bold Grid weForms weforms
+    allows ..." — no "WordPress", no "plugin", no "plugin for WordPress", so both
+    the slug extractor and the WordPress-extension gate fail on it.  The record
+    itself names the extension:
+
+        "affected": [{"source": "audit@patchstack.com", "affectedData": [{
+            "collectionURL": "https://wordpress.org/plugins",
+            "packageName": "weforms", ...}]}]
+
+    Proven on 2026-11-30 by CVE-2026-136010 / -129005 / -124264, which
+    keywordSearch=WordPress never returned at all (it does not index
+    collectionURL/references) and which the prose gates would have dropped anyway.
+    """
+    for aff in cve.get("affected") or []:
+        for ad in aff.get("affectedData") or []:
+            blob = " ".join(str(ad.get(k, "")) for k in
+                            ("collectionURL", "repo", "packageURL", "packageName"))
+            if not WP_STRUCT_RE.search(blob):
+                continue
+            name = str(ad.get("packageName") or "").strip()
+            if not name:
+                m = (WP_SLUG_PATH_RE.search(str(ad.get("collectionURL") or ""))
+                     or WP_SLUG_PATH_RE.search(str(ad.get("repo") or ""))
+                     or WP_SLUG_PKG_RE.search(str(ad.get("packageURL") or "")))
+                name = next((g for g in m.groups() if g), "") if m else ""
+            name = name.strip("/ ").lower()
+            if name and re.fullmatch(r"[a-z0-9][a-z0-9._-]*", name):
+                return name
+    return None
+
+
+WP_STRUCT_RE = re.compile(
+    r"(?:wordpress\.org/(?:plugins|themes)|plugins\.svn\.wordpress\.org|"
+    r"pkg:wordpress-(?:plugin|theme)/)", re.IGNORECASE)
+WP_SLUG_PATH_RE = re.compile(
+    r"wordpress\.org/(?:plugins|themes)/([A-Za-z0-9._-]+)|"
+    r"plugins\.svn\.wordpress\.org/([A-Za-z0-9._-]+)", re.IGNORECASE)
+WP_SLUG_PKG_RE = re.compile(r"pkg:wordpress-(?:plugin|theme)/([A-Za-z0-9._-]+)",
+                            re.IGNORECASE)
 
 
 def extract_plugin_from_cve_desc(desc: str) -> Optional[str]:
@@ -253,6 +368,13 @@ def classify_cve_type(cve: dict) -> str:
                  "does not properly restrict", "does not verify", "does not restrict",
                  "belongs to the requesting user", "authorized to modify",
                  "access control", "does not check that"],
+        # Patchstack CNA + NVD phrasing for CWE-538/CWE-215: "Insertion of Sensitive
+        # Information into Externally-Accessible File or Directory ... allows Retrieve
+        # Embedded Sensitive Data".  None of the information_disclosure keywords below
+        # match it, so these CVEs used to classify as "unknown" and get dropped by the
+        # `vuln_type != unknown` gate even when the slug was known.
+        "data_exposure": ["sensitive information", "embedded sensitive data",
+                          "sensitive data exposure", "debugging code"],
         "information_disclosure": ["information disclosure", "publicly accessible",
                                    "predictable filename", "predictable location",
                                    "backup archives", "export files",
@@ -402,7 +524,7 @@ def classify_text_type(text: str) -> str:
                            "unlink"]),
         ("lfi", ["local file inclusion", "path traversal", "directory traversal",
                  "file inclusion"]),
-        ("xss", ["cross-site scripting", "xss"]),
+        ("xss", ["cross-site scripting", "xss", "content injection"]),
         ("csrf", ["cross-site request forgery", "csrf"]),
         ("idor", ["insecure direct object reference", "idor",
                   "broken access control", "missing authorization",
@@ -412,6 +534,11 @@ def classify_text_type(text: str) -> str:
                                   "broken authentication"]),
         ("information_disclosure", ["sensitive information", "information disclosure",
                                     "information exposure", "exposure of sensitive"]),
+        # Patchstack's own class name for CWE-538/CWE-215 ("Sensitive Data Exposure")
+        # and the NVD title "Insertion of Sensitive Information into ... File/Debugging
+        # Code" share no keyword with information_disclosure above, so they used to
+        # classify as "unknown" and render as no_mapping in the tracking comment.
+        ("data_exposure", ["sensitive data exposure", "sensitive data", "debugging code"]),
         ("auth_bypass", ["otp", "one-time password", "password reset"]),
         ("subscriber_data_access", ["export", "backup"]),
     ]
@@ -605,6 +732,15 @@ def analyze_coverage(vuln_type: str, vuln_pattern: str, existing_rules: dict) ->
             "rule_patterns": ["info_disclosure", "information"],
             "pattern_keywords": ["phpinfo", "var_dump", "print_r", "backtrace"],
         },
+        # Known class, no targeting rule family.  The debug-dump rules under
+        # info_disclosure.* only catch print_r/var_dump/phpinfo style leaks; a
+        # "sensitive data written to a web-reachable file" finding (CWE-538) is
+        # adjacent at best, so this stays deliberately unmapped instead of being
+        # reported as strongly covered.
+        "data_exposure": {
+            "rule_patterns": [],
+            "pattern_keywords": ["file_put_contents", "error_log", "debug"],
+        },
         "auth_bypass": {
             "rule_patterns": ["auth.", "password", "login"],
             "pattern_keywords": ["auth", "login", "otp"],
@@ -739,6 +875,13 @@ def main():
 
     # ── 1. Collect from all three channels ──────────────────────────────
     nvd_all = fetch_nvd_wordpress_cves()
+    nvd_gap = fetch_nvd_structured_gap(parse_state_time(state.get("last_check")))
+    if nvd_gap:
+        already = {v.get("cve_id") for v in nvd_all}
+        added = [i for i in nvd_gap if i["cve_id"] not in already]
+        nvd_all.extend(added)
+        print(f"[INFO] NVD total after structured gap sweep: {len(nvd_all)} "
+              f"(+{len(added)} new ids)")
     ps_all = fetch_patchstack_disclosures()
     edb_all = fetch_exploitdb_wordpress()
 
