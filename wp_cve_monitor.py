@@ -170,6 +170,13 @@ def nvd_item_from_record(cve: dict, require_struct: bool = False) -> Optional[di
     # A structured wordpress.org packageURL/collectionURL is proof of a WP
     # extension even when the CNA prose never says "WordPress" or "plugin".
     wp_ext = is_wp_extension_desc(desc) or struct_slug is not None
+    # Visibility for the two silent-drop paths: state/dedup never sees these,
+    # so without a WARN the CVE vanishes from every cycle and every comment.
+    # Scoped to WP-extension prose so core/non-plugin records stay quiet.
+    if wp_ext and not plugin_slug:
+        print(f"[WARN] NVD WP CVE with NO plugin slug ({cve_id}): {desc[:100]}")
+    if wp_ext and vuln_type == "unknown":
+        print(f"[WARN] NVD WP CVE with UNCLASSIFIED type ({cve_id}): {desc[:100]}")
     if not (cve_id and plugin_slug and vuln_type != "unknown" and wp_ext):
         return None
     return {
@@ -293,7 +300,11 @@ def extract_plugin_from_cve_desc(desc: str) -> Optional[str]:
     patterns = [
         # Dominant Wordfence/WPScan phrasing:
         # "The Foo Bar plugin for WordPress is vulnerable to ..."
-        r'\bThe\s+([A-Za-z0-9][A-Za-z0-9 \-\_&\.\,\+\u2013\u2014<>=]{1,90}?)\s+(?:plugin|theme)\s+for\s+WordPress',
+        # The optional parenthetical covers branded product names such as
+        # "The WP Express Checkout (Fast Payments via PayPal & Stripe) plugin
+        # for WordPress ..." — the parens used to break every capture and the
+        # CVE was then dropped with no WARN (CVE-2026-118699, 2026-12-01).
+        r'\bThe\s+([A-Za-z0-9][A-Za-z0-9 \-\_&\.\,\+\u2013\u2014<>=]{1,90}?)\s*(?:\([^)]{0,70}\)\s*)?(?:plugin|theme)\s+for\s+WordPress',
         # "The Foo Bar <= 1.2.3 plugin ..." / "The Foo plugin (versions ...)"
         r'\bThe\s+([A-Za-z0-9][A-Za-z0-9 \-\_&\.\,\+\u2013\u2014<>=]{1,90}?)\s+(?:plugin|theme)\b',
         # "WordPress plugin "Foo" before 1.2"
@@ -335,7 +346,62 @@ def extract_plugin_from_cve_desc(desc: str) -> Optional[str]:
             if re.fullmatch(r'[\d\.\-]+', slug):
                 continue
             return slug
+    # Last-resort pass: WPScan phrasings ("WPC Linked Variation plugin for
+    # WordPress before 4.6.1 contains ...", no leading "The") and long
+    # CNA taglines ("The Optimole – Optimize Images | Convert WebP ... plugin
+    # for WordPress") matched no pattern above and were dropped with no WARN
+    # — 30 of 204 records in one 7-day window.  Permissive by design: a rough
+    # slug is only a reporting/lookup key (identity is the CVE id), while None
+    # meant the CVE never reached state, coverage check or any comment.
+    loose = re.search(
+        r'(?:^|\bThe\s+)([A-Z0-9][^\n]{2,170}?)\s*(?:plugin|theme)\s+for\s+WordPress',
+        desc, re.IGNORECASE)
+    if not loose:
+        loose = re.search(r'(?:^|\bThe\s+)([A-Z0-9][^\n]{2,170}?)\s+WordPress\s+(?:plugin|theme)',
+                          desc, re.IGNORECASE)
+    if not loose:
+        loose = (re.search(r'\bin\s+(?:the\s+)?([A-Z0-9][^.\n]{2,110}?)\s+plugin\s+(?:before|through|up\s+to)',
+                           desc, re.IGNORECASE)
+                 or re.search(r'\bThe\s+([A-Z0-9][^.\n]{2,110}?)\s+plugin\s+(?:before|through|up\s+to)',
+                              desc, re.IGNORECASE)
+                 or re.search(r'^([A-Z0-9][^.\n]{2,110}?)\s+plugin\s+(?:before|through|up\s+to)',
+                              desc, re.IGNORECASE))
+    if loose:
+        cand = loose.group(1).lower()
+        cand = re.sub(r'\([^)]{0,70}\)', ' ', cand)          # drop "(Product Addons)"
+        cand = re.sub(r'[\u2122\u00ae\u2019\u2018\']', '', cand)  # (tm)/(r)/typographic quotes
+        cand = re.split(r'\s+[\u2013\u2014]\s+|\s*\|\s*|\s+-\s+|:|&|/|\bfor\b|\bby\b', cand)[0]
+        cand = re.sub(r'\s+', '-', cand.strip(' .,-')).strip('-')
+        cand = re.sub(r'^the-', '', cand)
+        cand = re.sub(r'-+', '-', cand)
+        if (len(cand) >= 3 and cand not in false_positives
+                and not re.fullmatch(r'[\d\.\-]+', cand)
+                and 'vulnerab' not in cand and 'wordpress' != cand):
+            return cand
     return None
+
+
+CWE_TYPE_MAP = {
+    "CWE-79": "xss",
+    "CWE-89": "sql_injection",
+    "CWE-22": "lfi",
+    "CWE-98": "lfi",
+    "CWE-918": "ssrf",
+    "CWE-502": "deserialization",
+    "CWE-78": "rce",
+    "CWE-94": "rce",
+    "CWE-434": "rce",
+    "CWE-352": "csrf",
+    "CWE-284": "idor",
+    "CWE-639": "idor",
+    "CWE-862": "idor",
+    "CWE-863": "idor",
+    "CWE-269": "privilege_escalation",
+    "CWE-287": "auth_bypass",
+    "CWE-306": "auth_bypass",
+    "CWE-200": "information_disclosure",
+    "CWE-538": "data_exposure",
+}
 
 
 def classify_cve_type(cve: dict) -> str:
@@ -355,7 +421,8 @@ def classify_cve_type(cve: dict) -> str:
         "ssrf": ["server-side request forgery", "ssrf"],
         "lfi": ["local file inclusion", "path traversal", "directory traversal"],
         "file_deletion": ["arbitrary file deletion", "arbitrary file delete",
-                          "file deletion", "deletes arbitrary files"],
+                          "file deletion", "deletes arbitrary files",
+                          "before deleting it", "delete image"],
         "rfi": ["remote file inclusion"],
         "deserialization": ["deserialization", "insecure deserialization", "unserialize"],
         "csrf": ["cross-site request forgery", "csrf", "nonce check", "nonce checks",
@@ -367,7 +434,13 @@ def classify_cve_type(cve: dict) -> str:
         "idor": ["broken access control", "does not verify that", "does not restrict access",
                  "does not properly restrict", "does not verify", "does not restrict",
                  "belongs to the requesting user", "authorized to modify",
-                 "access control", "does not check that"],
+                 "access control", "does not check that",
+                 # CWE-862/639 phrasings: "vulnerable to authorization bypass ...
+                 # not properly verifying that a user is authorized" used to
+                 # classify as unknown and drop the CVE (CVE-2026-133936).
+                 "authorization bypass", "not properly verif",
+                 "authorisation check", "authorization check",
+                 "does not perform authorisation", "does not perform authorization"],
         # Patchstack CNA + NVD phrasing for CWE-538/CWE-215: "Insertion of Sensitive
         # Information into Externally-Accessible File or Directory ... allows Retrieve
         # Embedded Sensitive Data".  None of the information_disclosure keywords below
@@ -391,6 +464,17 @@ def classify_cve_type(cve: dict) -> str:
                     return vuln_type
             elif kw in desc_text:
                 return vuln_type
+    # CWE fallback, consulted ONLY when no keyword matched.  The CNA's
+    # weaknesses[] carried a usable CWE for most sampled drops, so a CVE whose
+    # prose says "authorisation checks" / "does not validate URLs before
+    # fetching" stops vanishing at the `vuln_type != unknown` gate.  Business
+    # logic CWEs (57, 345, 601) are deliberately absent: those are not
+    # pattern-detectable and a forced mapping would be a false positive.
+    for w in cve.get("weaknesses", []):
+        for d in w.get("description", []):
+            mapped = CWE_TYPE_MAP.get((d.get("value") or "").upper())
+            if mapped:
+                return mapped
     return "unknown"
 
 
