@@ -143,3 +143,17 @@ function safe_deserialize_json() {
     $raw = sanitize_text_field($_POST['data']);
     $obj = json_decode($raw, true);
 }
+
+// ---------------------------------------------------------------------------
+// Authorization — WP_Query built from fixed values, paging sanitised
+// ---------------------------------------------------------------------------
+
+function safe_query_args_fixed() {
+    $paged = isset($_GET['paged']) ? absint($_GET['paged']) : 1;
+    $args = array(
+        'post_type' => 'post',
+        'post_status' => 'publish',
+        'paged' => $paged,
+    );
+    $loop = new WP_Query($args);
+}

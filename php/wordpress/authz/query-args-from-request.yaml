@@ -1,0 +1,115 @@
+rules:
+  - id: codevigilant.php.wordpress.auth.query_args_from_request_uri
+    languages: [php]
+    mode: taint
+    message: |
+      Request URI query string is converted into WP_Query arguments with parse_str()
+      and handed straight to query_posts()/WP_Query().
+      Every query var in the URL becomes a query argument, including visibility keys
+      such as post_status, post__in and p, so an unauthenticated visitor can ask the
+      query for draft, private or future posts and read their title, author and content.
+      Build the query arguments from a fixed allow-list and force
+      'post_status' => 'publish' (or gate the request on current_user_can()).
+    metadata:
+      category: security
+      cwe: "CWE-639: Authorization Bypass Through User-Controlled Key"
+      owasp: "A01:2021 - Broken Access Control"
+      technology: wordpress
+      confidence: HIGH
+      references:
+        - https://developer.wordpress.org/reference/classes/wp_query/
+        - https://developer.wordpress.org/apis/security/escaping/
+    pattern-sources:
+      - pattern-either:
+          - pattern: $_SERVER['REQUEST_URI']
+          - pattern: $_SERVER['QUERY_STRING']
+    pattern-propagators:
+      - pattern: parse_str($SRC, $DST)
+        from: $SRC
+        to: $DST
+      - pattern: wp_parse_str($SRC, $DST)
+        from: $SRC
+        to: $DST
+    pattern-sinks:
+      - pattern-either:
+          - pattern: query_posts($ARGS)
+          - pattern: new WP_Query($ARGS)
+          - pattern: WP_Query($ARGS)
+          - pattern: get_posts($ARGS)
+    severity: HIGH
+
+  - id: codevigilant.php.wordpress.auth.query_args_from_superglobal
+    languages: [php]
+    patterns:
+      - pattern-either:
+          - pattern: query_posts($_GET)
+          - pattern: query_posts($_REQUEST)
+          - pattern: new WP_Query($_GET)
+          - pattern: new WP_Query($_REQUEST)
+          - pattern: WP_Query($_GET)
+          - pattern: WP_Query($_REQUEST)
+          - pattern: get_posts($_GET)
+          - pattern: get_posts($_REQUEST)
+    message: |
+      The whole request superglobal is passed as WP_Query arguments.
+      Any query var the visitor supplies becomes a query argument, including
+      post_status / post__in / p, which exposes non-public posts to unauthenticated
+      users. Pass an explicit argument array instead of $_GET/$_REQUEST.
+    metadata:
+      category: security
+      cwe: "CWE-639: Authorization Bypass Through User-Controlled Key"
+      owasp: "A01:2021 - Broken Access Control"
+      technology: wordpress
+      confidence: HIGH
+      references:
+        - https://developer.wordpress.org/reference/classes/wp_query/
+    severity: HIGH
+
+  - id: codevigilant.php.wordpress.auth.query_visibility_from_request
+    languages: [php]
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern: $ARGS[$KEY] = $VALUE
+              - metavariable-regex:
+                  metavariable: $KEY
+                  regex: (?i)^['"]?(post_status|post__in|post__not_in|p|page_id|pagename)['"]?$
+              - metavariable-pattern:
+                  metavariable: $VALUE
+                  patterns:
+                    - pattern-either:
+                        - pattern: $_GET[$P]
+                        - pattern: $_POST[$P]
+                        - pattern: $_REQUEST[$P]
+                        - pattern: $_COOKIE[$P]
+          - patterns:
+              - pattern-inside: |
+                  array(..., $KEY => $VALUE, ...)
+              - metavariable-regex:
+                  metavariable: $KEY
+                  regex: (?i)^['"]?(post_status|post__in|post__not_in|p|page_id|pagename)['"]?$
+              - metavariable-pattern:
+                  metavariable: $VALUE
+                  patterns:
+                    - pattern-either:
+                        - pattern: $_GET[$P]
+                        - pattern: $_POST[$P]
+                        - pattern: $_REQUEST[$P]
+                        - pattern: $_COOKIE[$P]
+    message: |
+      Request input is written into a query visibility key (post_status / post__in /
+      post__not_in / p / page_id / pagename).
+      An unauthenticated visitor can therefore ask the query for draft, private or
+      future posts and read their title, author and content.
+      Never take these keys from request data; use a fixed value and gate the whole
+      code path on current_user_can() when non-public content is required.
+    metadata:
+      category: security
+      cwe: "CWE-639: Authorization Bypass Through User-Controlled Key"
+      owasp: "A01:2021 - Broken Access Control"
+      technology: wordpress
+      confidence: MEDIUM
+      references:
+        - https://developer.wordpress.org/reference/classes/wp_query/#status-parameters
+    severity: MEDIUM
+

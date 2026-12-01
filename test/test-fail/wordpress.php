@@ -34,6 +34,9 @@
 // codevigilant.php.wordpress.ssrf.getpost.wp_remote.taint
 // codevigilant.php.wordpress.rce.getpost.file_get_contents_eval.chain
 // codevigilant.php.wordpress.insecure_deserialization.getpost.unserialize.direct
+// codevigilant.php.wordpress.auth.query_args_from_request_uri
+// codevigilant.php.wordpress.auth.query_visibility_from_request
+// codevigilant.php.wordpress.auth.query_args_from_superglobal
 // =============================================================================
 
 // ---------------------------------------------------------------------------
@@ -234,4 +237,28 @@ function vuln_rce_file_get_contents_eval() {
 function vuln_deserialize() {
     // EXPECTED: insecure_deserialization.getpost.unserialize.direct
     $obj = unserialize($_POST['data']);
+}
+
+// ---------------------------------------------------------------------------
+// Authorization — request-controlled WP_Query arguments expose non-public posts
+// ---------------------------------------------------------------------------
+
+function vuln_query_args_from_request_uri() {
+    // EXPECTED: auth.query_args_from_request_uri
+    $url_data = wp_parse_url($_SERVER['REQUEST_URI']);
+    parse_str($url_data['query'], $args);
+    unset($args['print']);
+    $posts = query_posts($args);
+}
+
+function vuln_query_visibility_from_request() {
+    // EXPECTED: auth.query_visibility_from_request
+    $args = array('post_type' => 'post');
+    $args['post_status'] = $_GET['status'];
+    $loop = new WP_Query($args);
+}
+
+function vuln_query_args_superglobal() {
+    // EXPECTED: auth.query_args_from_superglobal
+    $loop = new WP_Query($_REQUEST);
 }
