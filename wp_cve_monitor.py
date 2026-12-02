@@ -236,7 +236,11 @@ def fetch_nvd_structured_gap(since: Optional[datetime], cap_days: int = 3) -> li
 WP_EXT_RE = re.compile(
     r"(?:plugin|theme)\s+(?:for\s+WordPress|for\s+the\s+WordPress)|"
     r"WordPress\s+(?:plugin|theme)|"
-    r"WordPress\s+(?:plugin|theme)\s+(?:before|through|up\s+to)",
+    r"WordPress\s+(?:plugin|theme)\s+(?:before|through|up\s+to)|"
+    # VulDB-CNA shape: "Joomla / WordPress Extension - <vendor> - <title>".
+    # No "plugin"/"theme" token, so the fallback below missed it and the
+    # record died with no WARN at all (CVE-2026-136335, AcyMailing, 2026-12-02).
+    r"WordPress\s+Extension\b",
     re.IGNORECASE,
 )
 
