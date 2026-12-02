@@ -1,0 +1,52 @@
+rules:
+  # ============================================================================
+  # SCM CALLBACK PERSISTS STATE FOR AN UNVERIFIED SUBJECT (CWE-862)
+  # Generic shape: an SCMListener#onCheckout implementation (or an equivalent
+  # changelog/build callback) calls a persistence API - favourites, user
+  # properties, run/item save - on a subject taken from the build or the
+  # changelog, with no authorization check anywhere in the callback. The
+  # callback runs as the system identity, so the write succeeds for any
+  # principal named in attacker-influenced data (commit author name / e-mail,
+  # changelog fields, branch metadata). A third party able to push a commit can
+  # therefore make the controller modify another principal's stored account or
+  # item state. Reviewer action: resolve the subject from an authenticated
+  # context, or verify entitlement (checkPermission / ACL) before persisting.
+  # ============================================================================
+
+  - id: codevigilant.java.jenkins.authorization.scm-callback-system-write
+    message: >-
+      An SCM callback (SCMListener#onCheckout or an equivalent changelog/build
+      listener) persists state for a subject derived from the build or the
+      changelog while running as the system identity, and no authorization check
+      gates the write. Because the callback has no caller identity and the
+      subject comes from attacker-influenced data (commit author name/e-mail,
+      changelog fields), any user able to push a commit can make the controller
+      modify another principal's stored configuration. Resolve the subject from
+      an authenticated context, or verify that the caller is entitled to the
+      change (checkPermission/ACL) before persisting it.
+    severity: ERROR
+    languages: [java]
+    patterns:
+      - pattern-inside: |
+          public void onCheckout(...) {
+            ...
+          }
+      - pattern-either:
+          - pattern: $FAV.addFavorite(...)
+          - pattern: $FAV.setFavorite(...)
+          - pattern: $USER.addProperty(...)
+          - pattern: $USER.setProperty(...)
+          - pattern: $PROP.addFavorite(...)
+          - pattern: $RUN.save()
+    metadata:
+      category: security
+      cwe: "CWE-862: Missing Authorization"
+      owasp: "A01:2021 - Broken Access Control"
+      technology: jenkins
+      confidence: MEDIUM
+      references:
+        - https://cwe.mitre.org/data/definitions/862.html
+        - https://www.jenkins.io/doc/developer/security/access-control/
+        - https://www.jenkins.io/doc/developer/extensions/jenkins-core/
+      source: independent security review
+      license: MIT
