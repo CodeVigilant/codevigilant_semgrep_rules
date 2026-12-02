@@ -1,0 +1,139 @@
+rules:
+  # Stored XSS via post meta.
+  #
+  # Post meta (custom fields) can be written by lower-privileged users — authors
+  # and contributors can usually set arbitrary meta keys on their own posts. A
+  # plugin that reads such a value back with get_post_meta() and renders it
+  # without escaping turns that write access into stored XSS against every user
+  # who views the page (including administrators).
+  #
+  # Typical hardening: escape at the output sink (esc_html/esc_attr/wp_kses_post)
+  # rather than relying on sanitization in the plugin's own save handler, since
+  # core endpoints (custom fields, REST, XML-RPC) bypass it.
+  - id: codevigilant.php.wordpress.xss.post_meta.unescaped
+    patterns:
+      - pattern-either:
+          - pattern: |
+              $V = get_post_meta(...);
+              ...
+              echo <... $V ...>;
+          - pattern: |
+              $V = get_post_meta(...);
+              ...
+              print <... $V ...>;
+          - pattern: echo <... get_post_meta(...) ...>;
+          - pattern: print <... get_post_meta(...) ...>;
+          - pattern: |
+              $V = get_post_meta(...);
+              ...
+              printf(..., <... $V ...>);
+      - pattern-not-inside: |
+          $V = get_post_meta(...);
+          ...
+          echo <... esc_html($V) ...>;
+      - pattern-not-inside: |
+          $V = get_post_meta(...);
+          ...
+          echo <... esc_attr($V) ...>;
+      - pattern-not-inside: |
+          $V = get_post_meta(...);
+          ...
+          echo <... esc_url($V) ...>;
+      - pattern-not-inside: |
+          $V = get_post_meta(...);
+          ...
+          echo <... esc_url_raw($V) ...>;
+      - pattern-not-inside: |
+          $V = get_post_meta(...);
+          ...
+          echo <... esc_js($V) ...>;
+      - pattern-not-inside: |
+          $V = get_post_meta(...);
+          ...
+          echo <... esc_textarea($V) ...>;
+      - pattern-not-inside: |
+          $V = get_post_meta(...);
+          ...
+          echo <... wp_kses($V) ...>;
+      - pattern-not-inside: |
+          $V = get_post_meta(...);
+          ...
+          echo <... wp_kses_post($V) ...>;
+      - pattern-not-inside: |
+          $V = get_post_meta(...);
+          ...
+          echo <... wp_strip_all_tags($V) ...>;
+      - pattern-not-inside: |
+          $V = get_post_meta(...);
+          ...
+          echo <... sanitize_text_field($V) ...>;
+      - pattern-not-inside: |
+          $V = get_post_meta(...);
+          ...
+          echo <... sanitize_key($V) ...>;
+      - pattern-not-inside: |
+          $V = get_post_meta(...);
+          ...
+          echo <... htmlspecialchars($V) ...>;
+      - pattern-not-inside: |
+          $V = get_post_meta(...);
+          ...
+          echo <... htmlentities($V) ...>;
+      - pattern-not-inside: |
+          $V = get_post_meta(...);
+          ...
+          echo <... strip_tags($V) ...>;
+      - pattern-not-inside: |
+          $V = get_post_meta(...);
+          ...
+          echo <... intval($V) ...>;
+      - pattern-not-inside: |
+          $V = get_post_meta(...);
+          ...
+          echo <... absint($V) ...>;
+      - pattern-not-inside: |
+          $V = get_post_meta(...);
+          ...
+          echo <... (int) $V ...>;
+      - pattern-not-inside: |
+          $V = get_post_meta(...);
+          ...
+          echo <... wpautop($V) ...>;
+      - pattern-not-inside: |
+          $V = (int) get_post_meta(...);
+          ...
+          echo <... $V ...>;
+      - pattern-not-inside: |
+          $V = intval(get_post_meta(...));
+          ...
+          echo <... $V ...>;
+      - pattern-not-inside: |
+          $V = absint(get_post_meta(...));
+          ...
+          echo <... $V ...>;
+      - pattern-not: echo <... esc_html(get_post_meta(...)) ...>;
+      - pattern-not: echo <... esc_attr(get_post_meta(...)) ...>;
+      - pattern-not: echo <... esc_url(get_post_meta(...)) ...>;
+      - pattern-not: echo <... wp_kses_post(get_post_meta(...)) ...>;
+      - pattern-not: echo <... wp_kses(get_post_meta(...)) ...>;
+      - pattern-not: echo <... sanitize_text_field(get_post_meta(...)) ...>;
+      - pattern-not: echo <... htmlspecialchars(get_post_meta(...)) ...>;
+      - pattern-not: echo <... (int) get_post_meta(...) ...>;
+    message: |
+      Detected XSS vulnerability in WordPress.
+      A post meta value read with get_post_meta() is rendered without escaping.
+      Post meta can be written by lower-privileged users (custom-fields endpoint,
+      REST, XML-RPC), bypassing plugin save-handler sanitization. Escape at the
+      output sink with esc_html(), esc_attr() or wp_kses_post().
+    metadata:
+      category: security
+      cwe: "CWE-79: Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')"
+      owasp: "A03:2021 - Injection"
+      technology: wordpress
+      confidence: MEDIUM
+      references:
+        - https://developer.wordpress.org/apis/security/sanitizing/
+        - https://developer.wordpress.org/apis/security/escaping/
+    languages: [php]
+    mode: search
+    severity: HIGH
