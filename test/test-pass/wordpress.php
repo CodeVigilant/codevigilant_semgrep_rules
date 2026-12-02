@@ -102,6 +102,23 @@ function safe_xss_add_query_arg() {
 }
 
 // ---------------------------------------------------------------------------
+// XSS — post meta escaped at output
+// ---------------------------------------------------------------------------
+
+function safe_xss_post_meta_escaped() {
+    echo esc_html(get_post_meta(get_the_ID(), 'event-summary', true));
+}
+
+function safe_xss_post_meta_variable_escaped() {
+    $summary = get_post_meta(get_the_ID(), 'event-summary', true);
+    echo wp_kses_post($summary);
+}
+
+function safe_xss_post_meta_int_cast() {
+    echo (int) get_post_meta(get_the_ID(), 'event-count', true);
+}
+
+// ---------------------------------------------------------------------------
 // SSRF — Properly validated URLs
 // ---------------------------------------------------------------------------
 

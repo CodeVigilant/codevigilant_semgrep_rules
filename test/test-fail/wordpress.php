@@ -29,6 +29,7 @@
 // codevigilant.php.wordpress.xss.getpost.variable.taint
 // codevigilant.php.wordpress.xss.getpost.variable.deep_taint
 // codevigilant.php.wordpress.xss.add_query_arg.echo
+// codevigilant.php.wordpress.xss.post_meta.unescaped
 // codevigilant.php.wordpress.ssrf.getpost.file_get_contents.direct
 // codevigilant.php.wordpress.ssrf.getpost.curl_init.direct
 // codevigilant.php.wordpress.ssrf.getpost.wp_remote.taint
@@ -187,6 +188,21 @@ function vuln_xss_add_query_arg() {
     // EXPECTED: xss.add_query_arg.echo
     $url = add_query_arg('tab', 'settings');
     echo $url;
+}
+
+// ---------------------------------------------------------------------------
+// XSS — post meta rendered without escaping (stored XSS)
+// ---------------------------------------------------------------------------
+
+function vuln_xss_post_meta_echo() {
+    // EXPECTED: xss.post_meta.unescaped
+    echo get_post_meta(get_the_ID(), 'event-summary', true);
+}
+
+function vuln_xss_post_meta_variable() {
+    // EXPECTED: xss.post_meta.unescaped
+    $summary = get_post_meta(get_the_ID(), 'event-summary', true);
+    echo apply_filters('the_excerpt', $summary);
 }
 
 // ---------------------------------------------------------------------------
