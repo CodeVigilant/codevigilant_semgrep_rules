@@ -1,0 +1,213 @@
+rules:
+  # ---------------------------------------------------------------------------
+  # Missing authorization on state-changing database writes.
+  #
+  # Shape: a request-driven write ($_GET/$_POST/$_REQUEST reaching $wpdb->update,
+  # insert, delete, replace or query) performed inside a function that never
+  # checks a capability or a nonce. The classic case is an unauthenticated AJAX
+  # or admin-post handler that trusts a client-supplied record id, letting any
+  # visitor rewrite or delete an arbitrary row (CWE-639 / CWE-862).
+  #
+  # Guard detection is deliberately conservative: only current_user_can(),
+  # check_ajax_referer(), check_admin_referer() and wp_verify_nonce() count, in
+  # either a standalone statement or an if() condition (negated or not).
+  # ---------------------------------------------------------------------------
+  - id: codevigilant.php.wordpress.authorization.missing_capability.wpdb_write
+    patterns:
+      - pattern-either:
+          - pattern: $wpdb->update(...)
+          - pattern: $wpdb->insert(...)
+          - pattern: $wpdb->delete(...)
+          - pattern: $wpdb->replace(...)
+          - pattern: $wpdb->query(...)
+      - pattern-either:
+          - pattern-inside: |
+              function $F(...) {
+                ...
+                $_POST[...];
+                ...
+              }
+          - pattern-inside: |
+              function $F(...) {
+                ...
+                $_GET[...];
+                ...
+              }
+          - pattern-inside: |
+              function $F(...) {
+                ...
+                $_REQUEST[...];
+                ...
+              }
+      - pattern-not-inside: |
+          function $F(...) {
+            ...
+            if (<... current_user_can(...) ...>) { ... }
+            ...
+          }
+      - pattern-not-inside: |
+          function $F(...) {
+            ...
+            current_user_can(...);
+            ...
+          }
+      - pattern-not-inside: |
+          function $F(...) {
+            ...
+            if (<... check_ajax_referer(...) ...>) { ... }
+            ...
+          }
+      - pattern-not-inside: |
+          function $F(...) {
+            ...
+            check_ajax_referer(...);
+            ...
+          }
+      - pattern-not-inside: |
+          function $F(...) {
+            ...
+            if (<... check_admin_referer(...) ...>) { ... }
+            ...
+          }
+      - pattern-not-inside: |
+          function $F(...) {
+            ...
+            check_admin_referer(...);
+            ...
+          }
+      - pattern-not-inside: |
+          function $F(...) {
+            ...
+            if (<... wp_verify_nonce(...) ...>) { ... }
+            ...
+          }
+      - pattern-not-inside: |
+          function $F(...) {
+            ...
+            wp_verify_nonce(...);
+            ...
+          }
+    message: |
+      State-changing database write driven by request data with no capability or
+      nonce check in the enclosing function. An unauthenticated caller can reach
+      this sink and modify records it does not own.
+      Add current_user_can() for the required capability (and a nonce check for
+      cross-site request forgery) before touching the row, and verify that the
+      target record belongs to the acting user.
+    metadata:
+      category: security
+      cwe: "CWE-862: Missing Authorization"
+      owasp: "A01:2021 - Broken Access Control"
+      technology: wordpress
+      confidence: MEDIUM
+      references:
+        - https://developer.wordpress.org/plugins/security/checking-user-capabilities/
+        - https://developer.wordpress.org/plugins/security/nonces/
+    languages: [php]
+    mode: search
+    severity: HIGH
+
+  # ---------------------------------------------------------------------------
+  # Same missing-authorization shape through the WordPress options / post-meta
+  # API instead of $wpdb. Includes the order-status and option-flip variants
+  # that unauthenticated handlers routinely expose.
+  # ---------------------------------------------------------------------------
+  - id: codevigilant.php.wordpress.authorization.missing_capability.meta_write
+    patterns:
+      - pattern-either:
+          - pattern: update_option(...)
+          - pattern: add_option(...)
+          - pattern: update_site_option(...)
+          - pattern: update_post_meta(...)
+          - pattern: delete_post_meta(...)
+          - pattern: update_user_meta(...)
+          - pattern: update_term_meta(...)
+          - pattern: wp_update_post(...)
+          - pattern: wp_insert_post(...)
+          - pattern: wp_delete_post(...)
+          - pattern: wp_set_object_terms(...)
+      - pattern-either:
+          - pattern-inside: |
+              function $F(...) {
+                ...
+                $_POST[...];
+                ...
+              }
+          - pattern-inside: |
+              function $F(...) {
+                ...
+                $_GET[...];
+                ...
+              }
+          - pattern-inside: |
+              function $F(...) {
+                ...
+                $_REQUEST[...];
+                ...
+              }
+      - pattern-not-inside: |
+          function $F(...) {
+            ...
+            if (<... current_user_can(...) ...>) { ... }
+            ...
+          }
+      - pattern-not-inside: |
+          function $F(...) {
+            ...
+            current_user_can(...);
+            ...
+          }
+      - pattern-not-inside: |
+          function $F(...) {
+            ...
+            if (<... check_ajax_referer(...) ...>) { ... }
+            ...
+          }
+      - pattern-not-inside: |
+          function $F(...) {
+            ...
+            check_ajax_referer(...);
+            ...
+          }
+      - pattern-not-inside: |
+          function $F(...) {
+            ...
+            if (<... check_admin_referer(...) ...>) { ... }
+            ...
+          }
+      - pattern-not-inside: |
+          function $F(...) {
+            ...
+            check_admin_referer(...);
+            ...
+          }
+      - pattern-not-inside: |
+          function $F(...) {
+            ...
+            if (<... wp_verify_nonce(...) ...>) { ... }
+            ...
+          }
+      - pattern-not-inside: |
+          function $F(...) {
+            ...
+            wp_verify_nonce(...);
+            ...
+          }
+    message: |
+      WordPress option/meta/post API write driven by request data with no
+      capability or nonce check in the enclosing function. Callers can flip
+      options, rewrite post meta or change another user's record.
+      Gate the write on current_user_can() plus a nonce, and validate that the
+      object being modified is the one the caller is allowed to modify.
+    metadata:
+      category: security
+      cwe: "CWE-862: Missing Authorization"
+      owasp: "A01:2021 - Broken Access Control"
+      technology: wordpress
+      confidence: MEDIUM
+      references:
+        - https://developer.wordpress.org/plugins/security/checking-user-capabilities/
+        - https://developer.wordpress.org/plugins/security/nonces/
+    languages: [php]
+    mode: search
+    severity: HIGH

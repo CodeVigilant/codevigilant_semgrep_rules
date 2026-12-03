@@ -34,6 +34,8 @@
 // codevigilant.php.wordpress.ssrf.getpost.wp_remote.taint
 // codevigilant.php.wordpress.rce.getpost.file_get_contents_eval.chain
 // codevigilant.php.wordpress.insecure_deserialization.getpost.unserialize.direct
+// codevigilant.php.wordpress.authorization.missing_capability.wpdb_write
+// codevigilant.php.wordpress.authorization.missing_capability.meta_write
 // =============================================================================
 
 // ---------------------------------------------------------------------------
@@ -234,4 +236,23 @@ function vuln_rce_file_get_contents_eval() {
 function vuln_deserialize() {
     // EXPECTED: insecure_deserialization.getpost.unserialize.direct
     $obj = unserialize($_POST['data']);
+}
+
+// ---------------------------------------------------------------------------
+// Missing Authorization — request-driven writes without a capability/nonce guard
+// ---------------------------------------------------------------------------
+
+function vuln_authz_unauthenticated_record_update() {
+    global $wpdb;
+    // EXPECTED: authorization.missing_capability.wpdb_write
+    $wpdb->update(
+        $wpdb->prefix . 'records',
+        array('status' => sanitize_text_field($_POST['status'])),
+        array('id' => absint($_POST['id']))
+    );
+}
+
+function vuln_authz_unauthenticated_option_update() {
+    // EXPECTED: authorization.missing_capability.meta_write
+    update_option('my_plugin_payment_status', sanitize_text_field($_POST['payment_status']));
 }
