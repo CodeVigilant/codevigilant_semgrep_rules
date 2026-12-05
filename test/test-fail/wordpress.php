@@ -34,6 +34,8 @@
 // codevigilant.php.wordpress.ssrf.getpost.wp_remote.taint
 // codevigilant.php.wordpress.rce.getpost.file_get_contents_eval.chain
 // codevigilant.php.wordpress.insecure_deserialization.getpost.unserialize.direct
+// codevigilant.php.wordpress.sensitive_data.queue.credential.direct
+// codevigilant.php.wordpress.sensitive_data.queue.credential.keyed
 // =============================================================================
 
 // ---------------------------------------------------------------------------
@@ -234,4 +236,19 @@ function vuln_rce_file_get_contents_eval() {
 function vuln_deserialize() {
     // EXPECTED: insecure_deserialization.getpost.unserialize.direct
     $obj = unserialize($_POST['data']);
+}
+
+// ---------------------------------------------------------------------------
+// Sensitive Data — plaintext credential placed in a queued job payload
+// ---------------------------------------------------------------------------
+
+function vuln_queue_password_direct() {
+    // EXPECTED: sensitive_data.queue.credential.direct
+    $password = wp_generate_password();
+    wp_schedule_single_event(time() + 60, 'send_welcome_email', array($user_login, $password));
+}
+
+function vuln_queue_password_keyed() {
+    // EXPECTED: sensitive_data.queue.credential.keyed
+    as_enqueue_async_action('deferred_notification', array('user_id' => $user_id, 'password' => $plain_password));
 }

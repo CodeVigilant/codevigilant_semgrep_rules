@@ -143,3 +143,21 @@ function safe_deserialize_json() {
     $raw = sanitize_text_field($_POST['data']);
     $obj = json_decode($raw, true);
 }
+
+// ---------------------------------------------------------------------------
+// Sensitive Data — hashed credential or unrelated scalars in a queued job
+// ---------------------------------------------------------------------------
+
+function safe_queue_hashed_password() {
+    $password = wp_hash_password($plain_password);
+    wp_schedule_single_event(time() + 60, 'send_welcome_email', array($user_login, $password));
+}
+
+function safe_queue_hashed_password_keyed() {
+    $stored = password_hash($plain_password, PASSWORD_BCRYPT);
+    as_enqueue_async_action('deferred_notification', array('user_id' => $user_id, 'password' => $stored));
+}
+
+function safe_queue_unrelated_args() {
+    wp_schedule_single_event(time() + 60, 'cleanup_temp_files', array($post_id));
+}
