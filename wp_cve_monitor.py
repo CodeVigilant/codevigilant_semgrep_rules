@@ -162,14 +162,15 @@ def nvd_item_from_record(cve: dict, require_struct: bool = False) -> Optional[di
 
     plugin_slug = extract_plugin_from_cve_desc(desc)
     struct_slug = extract_plugin_from_affected(cve)
-    if require_struct and not struct_slug:
+    ref_slug = None if struct_slug else extract_plugin_from_cve_refs(cve)
+    if require_struct and not (struct_slug or ref_slug):
         return None
     if not plugin_slug:
-        plugin_slug = struct_slug
+        plugin_slug = struct_slug or ref_slug
     vuln_type = classify_cve_type(cve)
     # A structured wordpress.org packageURL/collectionURL is proof of a WP
     # extension even when the CNA prose never says "WordPress" or "plugin".
-    wp_ext = is_wp_extension_desc(desc) or struct_slug is not None
+    wp_ext = is_wp_extension_desc(desc) or struct_slug is not None or ref_slug is not None
     # Visibility for the two silent-drop paths: state/dedup never sees these,
     # so without a WARN the CVE vanishes from every cycle and every comment.
     # Scoped to WP-extension prose so core/non-plugin records stay quiet.
@@ -297,6 +298,31 @@ WP_SLUG_PATH_RE = re.compile(
     r"plugins\.svn\.wordpress\.org/([A-Za-z0-9._-]+)", re.IGNORECASE)
 WP_SLUG_PKG_RE = re.compile(r"pkg:wordpress-(?:plugin|theme)/([A-Za-z0-9._-]+)",
                             re.IGNORECASE)
+# Premium marketplaces (CodeCanyon/ThemeForest) are the dominant case: the CNA's
+# `affected[].collectionURL` is codecanyon.net, so `extract_plugin_from_affected`
+# refuses the record, while the only WordPress signal is the Patchstack
+# reference URL.  Seen 2026-12-05 on booknetic (XSS + SQLi, <= 6.2.0).
+WP_REF_SLUG_RE = re.compile(
+    r"patchstack\.com/database/wordpress/(?:plugin|theme)/([a-z0-9][a-z0-9._-]+)/|"
+    r"wpscan\.com/(?:plugin|theme)/([a-z0-9][a-z0-9._-]+)", re.IGNORECASE)
+
+
+def extract_plugin_from_cve_refs(cve: dict) -> Optional[str]:
+    """Slug from a WordPress-specific advisory reference URL.
+
+    Catches records whose prose never says "WordPress"/"plugin" and whose
+    `affected[]` block names a non-wordpress.org marketplace (CodeCanyon,
+    ThemeForest), which `extract_plugin_from_affected` deliberately rejects.
+    """
+    for ref in cve.get("references") or []:
+        url = str(ref.get("url") or "")
+        hit = WP_REF_SLUG_RE.search(url)
+        if hit:
+            slug = next((g for g in hit.groups() if g), "").lower()
+            if slug and slug not in {"wordpress", "plugin", "theme"}:
+                return slug
+    return None
+
 
 
 def extract_plugin_from_cve_desc(desc: str) -> Optional[str]:
