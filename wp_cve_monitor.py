@@ -308,9 +308,9 @@ def extract_plugin_from_cve_desc(desc: str) -> Optional[str]:
         # "The WP Express Checkout (Fast Payments via PayPal & Stripe) plugin
         # for WordPress ..." — the parens used to break every capture and the
         # CVE was then dropped with no WARN (CVE-2026-118699, 2026-12-01).
-        r'\bThe\s+([A-Za-z0-9][A-Za-z0-9 \-\_&\.\,\+\u2013\u2014<>=]{1,90}?)\s*(?:\([^)]{0,70}\)\s*)?(?:plugin|theme)\s+for\s+WordPress',
+        r'\bThe\s+([A-Za-z0-9][A-Za-z0-9 \-\_&\.\,\+\u2013\u2014<>=/]{1,90}?)\s*(?:\([^)]{0,70}\)\s*)?(?:plugin|theme)\s+for\s+WordPress',
         # "The Foo Bar <= 1.2.3 plugin ..." / "The Foo plugin (versions ...)"
-        r'\bThe\s+([A-Za-z0-9][A-Za-z0-9 \-\_&\.\,\+\u2013\u2014<>=]{1,90}?)\s+(?:plugin|theme)\b',
+        r'\bThe\s+([A-Za-z0-9][A-Za-z0-9 \-\_&\.\,\+\u2013\u2014<>=/]{1,90}?)\s+(?:plugin|theme)\b',
         # "WordPress plugin "Foo" before 1.2"
         r'WordPress\s+plugin\s+[\"\'\u201c]([A-Za-z0-9 \-\_\.]{2,60})[\"\'\u201d]',
         # Multi-word names: "The Ultimate Member WordPress plugin before 2.12.1"
@@ -337,9 +337,17 @@ def extract_plugin_from_cve_desc(desc: str) -> Optional[str]:
             # Drop a trailing version only when it actually looks like one (has a dot)
             slug = re.sub(r'\s*(?:<=\s*)?v?\d+(?:\.\d+)+\S*$', '', slug).strip(' .-\u2013\u2014&')
             # Cut marketing taglines: 'Nelio Content - Editorial Calendar' -> 'nelio-content'
-            slug = re.split(r'\s+[\u2013\u2014]\s+|\s+-\s+|\s*\u0026\s*', slug)[0].strip()
+            # ... but keep the full name when the head is a bare brand token such as
+            # "WC" ("The WC – APG NIF/CIF/NIE Field plugin"), which otherwise collapses
+            # the slug to two characters and drops the CVE (CVE-2026-140027).
+            slug_parts = re.split(r'\s+[\u2013\u2014]\s+|\s+-\s+|\s*&\s*', slug)
+            if len(slug_parts[0].strip()) >= 3:
+                slug = slug_parts[0].strip()
             # Normalize multi-word names to kebab-case (e.g. "Ultimate Member" -> "ultimate-member")
             slug = re.sub(r'\s+', '-', slug)
+            slug = slug.replace('/', '-')
+            slug = re.sub(r'[^a-z0-9._-]+', '-', slug)
+            slug = re.sub(r'-{2,}', '-', slug).strip('-')
             # Drop a captured leading article ("The GiveWP" -> "givewp")
             if slug.startswith('the-') and len(slug) > 5:
                 slug = slug[4:]
