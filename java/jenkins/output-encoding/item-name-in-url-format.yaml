@@ -1,0 +1,46 @@
+rules:
+  # ============================================================================
+  # URL PATH BUILT FROM A MODEL NAME WITHOUT OUTPUT ENCODING
+  # (CWE-116 Improper Encoding or Escaping of Output / CWE-79)
+  # Generic shape: a URL-shaped string literal (scheme or a known URL path
+  # segment such as `/detail/`, `/organizations/`, `/job/`, `/blue/`) is filled
+  # with `String.format(...)` and one of the substitutions is a bare model-name
+  # getter `$OBJ.getName()`. The value is not a safe URL component: item, job,
+  # branch and PR names routinely carry `"`, `<`, `>`, `'` and `&`, so the URL
+  # is either invalid or breaks out of the attribute/JSON context of whatever
+  # consumer renders it (e-mail templates, chat/PR notifiers, dashboards).
+  # The correct shape wraps the value in `Util.rawEncode(...)` /
+  # `URLEncoder.encode(..., UTF_8)` and lets the consumer HTML-escape.
+  # ============================================================================
+
+  - id: codevigilant.java.jenkins.output-encoding.item-name-in-url-format
+    message: >-
+      A model name (`.getName()`) is interpolated into a URL path via
+      `String.format` without URL encoding. Names can contain `"`, `<`, `>`,
+      `'` and `&`, so the generated URL is not a valid single URL token and can
+      break out of the attribute/JSON context of a consumer that renders it
+      (notifiers, e-mail templates, dashboards). Percent-encode the value with
+      `Util.rawEncode(...)` or `URLEncoder.encode(value, StandardCharsets.UTF_8)`
+      before building the URL, and HTML-escape at the rendering sink.
+    severity: ERROR
+    languages: [java]
+    patterns:
+      - pattern: String.format($FMT, ..., $OBJ.getName(), ...)
+      - metavariable-regex:
+          metavariable: $FMT
+          regex: '(?s).*(?:https?://|detail/|organizations/|/job/|/blue/).*'
+    metadata:
+      cwe:
+        - "CWE-116: Improper Encoding or Escaping of Output"
+        - "CWE-79: Improper Neutralization of Input During Web Page Generation"
+      owasp:
+        - "A03:2021 - Injection"
+      technology:
+        - jenkins
+        - java
+      confidence: MEDIUM
+      references:
+        - https://owasp.org/www-community/attacks/Cross_Site_Scripting
+        - https://www.rfc-editor.org/rfc/rfc3986#section-2.1
+      source: CodeVigilant
+      license: Semgrep Rules License v1.0
