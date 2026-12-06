@@ -18,6 +18,7 @@
 // codevigilant.php.coding-standards.info_disclosure.phpinfo
 // codevigilant.php.coding-standards.info_disclosure.var_dump
 // codevigilant.php.coding-standards.lfi.dynamic_include
+// codevigilant.php.coding-standards.lfi.file_read_traversal
 // codevigilant.php.coding-standards.sqli.direct_db_query
 // =============================================================================
 
@@ -151,4 +152,21 @@ function vuln_direct_db_get_results() {
 
 function vuln_filter_default() {
     $val = filter_input(INPUT_GET, 'param', FILTER_DEFAULT);
+}
+
+// ---------------------------------------------------------------------------
+// Path traversal — request-controlled path reaching a file read sink
+// Triggers: lfi.file_read_traversal (plus superglobal validation rules)
+// ---------------------------------------------------------------------------
+
+function vuln_file_read_traversal() {
+    if (!isset($_GET['file'])) {
+        return;
+    }
+    readfile(WP_CONTENT_DIR . '/exports/' . $_GET['file']);
+}
+
+function vuln_file_read_traversal_fopen() {
+    $path = $_POST['path'] ?? '';
+    $handle = fopen(ABSPATH . $path, 'r');
 }
