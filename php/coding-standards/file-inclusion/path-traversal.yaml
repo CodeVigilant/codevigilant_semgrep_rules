@@ -1,0 +1,56 @@
+rules:
+  # ============================================================================
+  # FILE READ TRAVERSAL RULES (CWE-22)
+  #
+  # The existing file-inclusion rules only model include/require sinks, so a
+  # request-controlled path handed to a *read* sink (file_get_contents,
+  # readfile, fopen, file) is invisible: a directory-traversal bug in a
+  # download/export handler is neither an include nor an SSRF.
+  #
+  # Sinks are deliberately limited to path *concatenation* with a filesystem
+  # base (ABSPATH / WP_CONTENT_DIR / *dir* / *path* variables).  A bare
+  # file_get_contents($url) is the SSRF shape and is covered by
+  # php/wordpress/ssrf/*, so flagging it here would be a false positive.
+  # ============================================================================
+
+  - id: codevigilant.php.coding-standards.lfi.file_read_traversal
+    message: "User-controlled path concatenated into a file read. Canonicalise with realpath() and verify the result stays inside the intended directory, or reduce the request value to basename()/an allow-list, to prevent path traversal (CWE-22)."
+    severity: ERROR
+    languages: [php]
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $_GET[...]
+              - pattern: $_POST[...]
+              - pattern: $_REQUEST[...]
+              - pattern: $_COOKIE[...]
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: file_get_contents($PREFIX . $REST)
+              - pattern: readfile($PREFIX . $REST)
+              - pattern: file($PREFIX . $REST)
+              - pattern: fopen($PREFIX . $REST, ...)
+          - metavariable-regex:
+              metavariable: $PREFIX
+              regex: (?i)((abspath|wp_content_dir|wp_plugin_dir|wp_upload_dir|wp_lang_dir|plugin_dir_path|get_template_directory|get_stylesheet_directory|get_theme_root|__dir__|dirname)|\$[a-z_]*(dir|path|base|folder|root)[a-z_]*)
+    pattern-sanitizers:
+      - patterns:
+          - pattern-either:
+              - pattern: basename(...)
+              - pattern: sanitize_file_name(...)
+              - pattern: realpath(...)
+              - pattern: absint(...)
+              - pattern: intval(...)
+    metadata:
+      category: security
+      cwe: "CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')"
+      owasp: "A01:2021 - Broken Access Control"
+      technology: php
+      confidence: HIGH
+      references:
+        - https://www.php.net/manual/en/function.realpath.php
+        - https://developer.wordpress.org/reference/functions/sanitize_file_name/
+      source: CodeVigilant
+      license: MIT

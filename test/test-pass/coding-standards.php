@@ -101,6 +101,18 @@ function safe_include() {
 }
 
 // ---------------------------------------------------------------------------
+// Safe file read — request value reduced to basename()/sanitize_file_name()
+// ---------------------------------------------------------------------------
+
+function safe_file_read() {
+    if (!isset($_GET['file'])) {
+        return;
+    }
+    $name = basename(sanitize_file_name($_GET['file']));
+    readfile(WP_CONTENT_DIR . '/exports/' . $name);
+}
+
+// ---------------------------------------------------------------------------
 // Safe function usage — no dangerous functions
 // ---------------------------------------------------------------------------
 
