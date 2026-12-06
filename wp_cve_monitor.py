@@ -439,6 +439,13 @@ CWE_TYPE_MAP = {
     "CWE-306": "auth_bypass",
     "CWE-200": "information_disclosure",
     "CWE-538": "data_exposure",
+    # CWE-601 was previously excluded as "not pattern-detectable", but the repo
+    # now ships a taint rule for it (coding-standards/security/safe-redirect.yaml
+    # -> redirect.unsafe_wp_redirect), so an open-redirect CVE is both
+    # classifiable and coverage-checkable.  Wordfence's "does not validate a
+    # user-supplied URL before redirecting to it" prose carried NO CWE at all
+    # (CVE-2026-137773), so the keyword list must catch it too.
+    "CWE-601": "open_redirect",
 }
 
 
@@ -458,6 +465,13 @@ def classify_cve_type(cve: dict) -> str:
         "rce": ["remote code execution", "rce", "command injection", "code injection"],
         "ssrf": ["server-side request forgery", "ssrf"],
         "lfi": ["local file inclusion", "path traversal", "directory traversal"],
+        # Wordfence/WPScan open-redirect prose; CWE-601 is often absent, and
+        # "does not validate a user-supplied URL before redirecting to it"
+        # matched nothing, so these CVEs were dropped as UNCLASSIFIED.
+        "open_redirect": ["open redirect", "open redirection",
+                          "redirect visitors to", "redirecting to it",
+                          "redirect to an arbitrary", "unvalidated redirect",
+                          "arbitrary url to redirect"],
         "file_deletion": ["arbitrary file deletion", "arbitrary file delete",
                           "file deletion", "deletes arbitrary files",
                           "before deleting it", "delete image"],
@@ -485,7 +499,14 @@ def classify_cve_type(cve: dict) -> str:
         # match it, so these CVEs used to classify as "unknown" and get dropped by the
         # `vuln_type != unknown` gate even when the slug was known.
         "data_exposure": ["sensitive information", "embedded sensitive data",
-                          "sensitive data exposure", "debugging code"],
+                          "sensitive data exposure", "debugging code",
+                          # WooCommerce deferred-email job retaining the plaintext
+                          # password (CVE-2026-103328): no CWE, no earlier keyword,
+                          # so it dropped as UNCLASSIFIED.  It has no matching rule
+                          # family yet (open PR #269, CWE-256), and no_mapping is
+                          # the honest verdict rather than a silent drop.
+                          "plaintext password", "plain text password",
+                          "unencrypted password", "password stored in plaintext"],
         "information_disclosure": ["information disclosure", "publicly accessible",
                                    "predictable filename", "predictable location",
                                    "backup archives", "export files",
@@ -571,6 +592,11 @@ def extract_vuln_pattern(desc: str, vuln_type: str) -> str:
         "auth_bypass": [
             (r'(?:one-time password|stored secret|otp)', "weak/incorrect OTP verification"),
             (r'(?:does not validate)', "missing credential validation"),
+        ],
+        "open_redirect": [
+            (r'(?:wp_redirect|wp_safe_redirect)\s*\(', "unvalidated redirect target"),
+            (r'(?:redirect(?:ing)? (?:to|visitors)|redirect to an arbitrary)',
+             "unvalidated redirect destination"),
         ],
     }
 
@@ -866,6 +892,14 @@ def analyze_coverage(vuln_type: str, vuln_pattern: str, existing_rules: dict) ->
         "auth_bypass": {
             "rule_patterns": ["auth.", "password", "login"],
             "pattern_keywords": ["auth", "login", "otp"],
+        },
+        # An open redirect is only "covered" by the SafeRedirect taint rule
+        # (wp_redirect() fed from a superglobal, esc_url_raw/wp_sanitize_redirect
+        # as sanitizers).  wp_safe_redirect() itself is the mitigation, so a rule
+        # id containing "redirect" is the right signal here.
+        "open_redirect": {
+            "rule_patterns": ["redirect"],
+            "pattern_keywords": ["wp_redirect", "wp_safe_redirect", "esc_url_raw"],
         },
     }
     mapping = category_mapping.get(vuln_type, {})
