@@ -24,6 +24,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.parse
 import urllib.request
 import urllib.error
@@ -757,6 +758,44 @@ def fetch_patchstack_disclosures() -> list:
 PS_TITLE_RE = re.compile(r"^\s*[\d.]+\s*")
 
 
+def enrich_patchstack_kev(disclosures: list) -> int:
+    """Set `is_exploited` from the advisory DETAIL page.
+
+    The WordPress listing does not carry the KEV badge, so the listing-level
+    regex in `fetch_patchstack_disclosures` misses real KEV advisories
+    (2026-12-07: `kubio` "Cross-Site Scripting to RCE via Supply Chain
+    Compromise" was KEV on its detail page, unbadged on the list).  Fetch the
+    detail page only for rows not already flagged, so a run costs at most one
+    request per new disclosure.  Never let a fetch failure clear an existing
+    flag or abort the cycle: a 403 burst leaves the row unflagged and the
+    caller reports KEV as unconfirmed for that cycle.  Returns the number of
+    newly flagged rows.
+    """
+    flagged = 0
+    for i, d in enumerate(disclosures):
+        if d.get("is_exploited"):
+            continue
+        if i:
+            time.sleep(1.0)  # Patchstack 403s on a tight detail-page burst
+        html = _fetch_html(d.get("url", ""))
+        if not html:
+            time.sleep(15)
+            html = _fetch_html(d.get("url", ""))
+        if not html:
+            d["kev_unconfirmed"] = True
+            continue
+        text = re.sub(r"<script.*?</script>", " ", html, flags=re.S | re.I)
+        text = re.sub(r"<style.*?</style>", " ", text, flags=re.S | re.I)
+        text = re.sub(r"<[^>]+>", " ", text)
+        text = re.sub(r"\s+", " ", html_lib.unescape(text))
+        # "Known to be exploited" only: a bare KEV grep also matches the
+        # researcher name "Kevin Whelan".
+        if re.search(r"Known to be exploited", text, re.I):
+            d["is_exploited"] = True
+            flagged += 1
+    return flagged
+
+
 # ─────────────────────────────────────────────
 # SOURCE 3: Exploit-DB (public exploit code)
 # ─────────────────────────────────────────────
@@ -1069,6 +1108,10 @@ def main():
         new_edb.append(e)
 
     total_new = len(new_nvd) + len(new_ps) + len(new_edb)
+    if new_ps:
+        # The listing omits the KEV badge; confirm against detail pages.
+        kev_n = enrich_patchstack_kev(new_ps)
+        print(f"[INFO] Patchstack KEV (detail-page check): {kev_n} new flagged")
     print(f"[INFO] New: NVD={len(new_nvd)} Patchstack={len(new_ps)} Exploit-DB={len(new_edb)}")
 
     if not total_new:
