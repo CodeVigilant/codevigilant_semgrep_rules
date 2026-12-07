@@ -143,3 +143,30 @@ function safe_deserialize_json() {
     $raw = sanitize_text_field($_POST['data']);
     $obj = json_decode($raw, true);
 }
+
+// ---------------------------------------------------------------------------
+// AJAX handlers with a nonce AND a capability check (direct or via helper)
+// ---------------------------------------------------------------------------
+
+function safe_ajax_option_write_with_helper_guard() {
+    check_ajax_referer('plugin_token', 'security');
+    $this->verify_token_capability();
+    $token = isset($_POST['token']) ? sanitize_text_field(wp_unslash($_POST['token'])) : '';
+    update_site_option('plugin_token', $token);
+}
+
+function safe_ajax_term_write_with_helper_guard() {
+    if ( isset($_POST['section'], $_POST['nonce']) && wp_verify_nonce($_POST['nonce'], 'bp-section-nonce') ) {
+        $this->require_taxonomy_permission();
+        wp_delete_term((int) $_POST['section'], 'knowledgebase_cat');
+    }
+}
+
+function safe_ajax_db_write_with_helper_guard() {
+    global $wpdb;
+    check_ajax_referer('plugin_save_row', 'security');
+    $this->assert_row_write_permission();
+    if ( isset($_POST['id'], $_POST['value']) ) {
+        $wpdb->update($wpdb->prefix . 'plugin_rows', array('value' => sanitize_text_field($_POST['value'])), array('id' => (int) $_POST['id']));
+    }
+}

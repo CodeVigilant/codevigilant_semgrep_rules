@@ -1,0 +1,279 @@
+rules:
+  # ---------------------------------------------------------------------------
+  # AJAX handlers that verify a nonce but never check a capability.
+  #
+  # A nonce is bound to the acting user and proves the request came from a page
+  # that user was shown; it does NOT prove the user may change site-wide state.
+  # Handlers registered on wp_ajax_<action> are reachable by every logged-in
+  # user, Subscribers included, and each of them can mint their own valid nonce
+  # from any front-end page that prints it. When such a handler writes an
+  # option, a taxonomy term or a database row, a low-privilege account can
+  # rewrite global plugin/site configuration.
+  #
+  # This is a distinct shape from "no nonce and no capability" (CSRF + authz):
+  # the nonce check here is present and correct-looking, so nonce-only scanners
+  # and codevigilant.php.coding-standards.csrf.* stay silent.
+  #
+  # Guard detection is deliberately simple: any current_user_can() call in the
+  # same function clears the finding. Weak checks that do not establish the
+  # right capability (is_user_logged_in(), a Subscriber-level capability on an
+  # option write) are not detected here and still need human review.
+  # ---------------------------------------------------------------------------
+
+  - id: codevigilant.php.wordpress.authorization.ajax.missing_capability.option_write
+    languages: [php]
+    severity: ERROR
+    mode: search
+    message: |
+      AJAX handler updates a site-wide option after verifying only a nonce.
+      A nonce proves the request came from a form the user was shown; it does not
+      prove the user may change global settings. Any logged-in user (Subscriber
+      included) can call admin-ajax.php with their own valid nonce and overwrite
+      this option. Add current_user_can() with the capability the option
+      actually requires before the write.
+    patterns:
+      - pattern-either:
+          - pattern: update_option(...)
+          - pattern: update_site_option(...)
+          - pattern: add_option(...)
+          - pattern: delete_option(...)
+      - pattern-either:
+          - pattern-inside: |
+              function $F(...) {
+                ...
+                check_ajax_referer(...);
+                ...
+              }
+          - pattern-inside: |
+              function $F(...) {
+                ...
+                if (<... check_ajax_referer(...) ...>) { ... }
+                ...
+              }
+          - pattern-inside: |
+              function $F(...) {
+                ...
+                check_admin_referer(...);
+                ...
+              }
+          - pattern-inside: |
+              function $F(...) {
+                ...
+                if (<... check_admin_referer(...) ...>) { ... }
+                ...
+              }
+          - pattern-inside: |
+              function $F(...) {
+                ...
+                wp_verify_nonce(...);
+                ...
+              }
+          - pattern-inside: |
+              function $F(...) {
+                ...
+                if (<... wp_verify_nonce(...) ...>) { ... }
+                ...
+              }
+      - pattern-not-inside: |
+          function $F(...) {
+            ...
+            current_user_can(...);
+            ...
+          }
+      - pattern-not-inside: |
+          function $F(...) {
+            ...
+            if (<... current_user_can(...) ...>) { ... }
+            ...
+          }
+      - pattern-not-inside:
+          patterns:
+            - pattern: |
+                function $F(...) {
+                  ...
+                  $CALLER->$M(...);
+                  ...
+                }
+            - metavariable-regex:
+                metavariable: $M
+                regex: (?i)(check|verify|require|assert|ensure|validate|confirm).*(cap|permission|auth|privilege)
+    metadata:
+      category: security
+      cwe: "CWE-862: Missing Authorization"
+      owasp: "A01:2021 - Broken Access Control"
+      technology: wordpress
+      confidence: MEDIUM
+      references:
+        - https://developer.wordpress.org/plugins/security/checking-user-capabilities/
+        - https://developer.wordpress.org/plugins/security/nonces/
+        - https://developer.wordpress.org/reference/functions/check_ajax_referer/
+
+  - id: codevigilant.php.wordpress.authorization.ajax.missing_capability.term_write
+    languages: [php]
+    severity: ERROR
+    mode: search
+    message: |
+      AJAX handler creates, updates or deletes a taxonomy term after verifying
+      only a nonce. Any logged-in user can mint a valid nonce for the action and
+      restructure site taxonomy without the capability that term management
+      requires. Add current_user_can() before the term write.
+    patterns:
+      - pattern-either:
+          - pattern: wp_insert_term(...)
+          - pattern: wp_update_term(...)
+          - pattern: wp_delete_term(...)
+      - pattern-either:
+          - pattern-inside: |
+              function $F(...) {
+                ...
+                check_ajax_referer(...);
+                ...
+              }
+          - pattern-inside: |
+              function $F(...) {
+                ...
+                if (<... check_ajax_referer(...) ...>) { ... }
+                ...
+              }
+          - pattern-inside: |
+              function $F(...) {
+                ...
+                check_admin_referer(...);
+                ...
+              }
+          - pattern-inside: |
+              function $F(...) {
+                ...
+                if (<... check_admin_referer(...) ...>) { ... }
+                ...
+              }
+          - pattern-inside: |
+              function $F(...) {
+                ...
+                wp_verify_nonce(...);
+                ...
+              }
+          - pattern-inside: |
+              function $F(...) {
+                ...
+                if (<... wp_verify_nonce(...) ...>) { ... }
+                ...
+              }
+      - pattern-not-inside: |
+          function $F(...) {
+            ...
+            current_user_can(...);
+            ...
+          }
+      - pattern-not-inside: |
+          function $F(...) {
+            ...
+            if (<... current_user_can(...) ...>) { ... }
+            ...
+          }
+      - pattern-not-inside:
+          patterns:
+            - pattern: |
+                function $F(...) {
+                  ...
+                  $CALLER->$M(...);
+                  ...
+                }
+            - metavariable-regex:
+                metavariable: $M
+                regex: (?i)(check|verify|require|assert|ensure|validate|confirm).*(cap|permission|auth|privilege)
+    metadata:
+      category: security
+      cwe: "CWE-862: Missing Authorization"
+      owasp: "A01:2021 - Broken Access Control"
+      technology: wordpress
+      confidence: MEDIUM
+      references:
+        - https://developer.wordpress.org/plugins/security/checking-user-capabilities/
+        - https://developer.wordpress.org/reference/functions/wp_insert_term/
+
+  - id: codevigilant.php.wordpress.authorization.ajax.missing_capability.db_write
+    languages: [php]
+    severity: WARNING
+    mode: search
+    message: |
+      AJAX handler writes to the database after verifying only a nonce. A nonce
+      is per-user, not per-capability: any logged-in account can pass this check
+      while lacking the role the write assumes. Confirm the handler is meant to
+      serve Subscriber-level users and, if not, add current_user_can() before the
+      write.
+    patterns:
+      - pattern-either:
+          - pattern: $WPDB->insert(...)
+          - pattern: $WPDB->update(...)
+          - pattern: $WPDB->delete(...)
+          - pattern: $WPDB->replace(...)
+      - pattern-either:
+          - pattern-inside: |
+              function $F(...) {
+                ...
+                check_ajax_referer(...);
+                ...
+              }
+          - pattern-inside: |
+              function $F(...) {
+                ...
+                if (<... check_ajax_referer(...) ...>) { ... }
+                ...
+              }
+          - pattern-inside: |
+              function $F(...) {
+                ...
+                check_admin_referer(...);
+                ...
+              }
+          - pattern-inside: |
+              function $F(...) {
+                ...
+                if (<... check_admin_referer(...) ...>) { ... }
+                ...
+              }
+          - pattern-inside: |
+              function $F(...) {
+                ...
+                wp_verify_nonce(...);
+                ...
+              }
+          - pattern-inside: |
+              function $F(...) {
+                ...
+                if (<... wp_verify_nonce(...) ...>) { ... }
+                ...
+              }
+      - pattern-not-inside: |
+          function $F(...) {
+            ...
+            current_user_can(...);
+            ...
+          }
+      - pattern-not-inside: |
+          function $F(...) {
+            ...
+            if (<... current_user_can(...) ...>) { ... }
+            ...
+          }
+      - pattern-not-inside:
+          patterns:
+            - pattern: |
+                function $F(...) {
+                  ...
+                  $CALLER->$M(...);
+                  ...
+                }
+            - metavariable-regex:
+                metavariable: $M
+                regex: (?i)(check|verify|require|assert|ensure|validate|confirm).*(cap|permission|auth|privilege)
+    metadata:
+      category: security
+      cwe: "CWE-862: Missing Authorization"
+      owasp: "A01:2021 - Broken Access Control"
+      technology: wordpress
+      confidence: LOW
+      references:
+        - https://developer.wordpress.org/plugins/security/checking-user-capabilities/
+        - https://developer.wordpress.org/reference/classes/wpdb/

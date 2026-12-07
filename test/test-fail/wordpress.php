@@ -34,6 +34,9 @@
 // codevigilant.php.wordpress.ssrf.getpost.wp_remote.taint
 // codevigilant.php.wordpress.rce.getpost.file_get_contents_eval.chain
 // codevigilant.php.wordpress.insecure_deserialization.getpost.unserialize.direct
+// codevigilant.php.wordpress.authorization.ajax.missing_capability.option_write
+// codevigilant.php.wordpress.authorization.ajax.missing_capability.term_write
+// codevigilant.php.wordpress.authorization.ajax.missing_capability.db_write
 // =============================================================================
 
 // ---------------------------------------------------------------------------
@@ -234,4 +237,35 @@ function vuln_rce_file_get_contents_eval() {
 function vuln_deserialize() {
     // EXPECTED: insecure_deserialization.getpost.unserialize.direct
     $obj = unserialize($_POST['data']);
+}
+
+// ---------------------------------------------------------------------------
+// Missing authorization — AJAX handler with a nonce but no capability check
+// ---------------------------------------------------------------------------
+
+function vuln_ajax_option_write_nonce_only() {
+    // EXPECTED: authorization.ajax.missing_capability.option_write
+    check_ajax_referer('stockpack_token', 'security');
+    $token = isset($_REQUEST['token']) ? sanitize_text_field($_REQUEST['token']) : '';
+    update_option('stockpack_token', $token);
+}
+
+function vuln_ajax_term_write_nonce_in_condition() {
+    // EXPECTED: authorization.ajax.missing_capability.term_write
+    if ( ! isset($_POST['section']) || ! wp_verify_nonce($_POST['nonce'], 'bp-section-nonce') ) {
+        wp_die();
+    }
+    $section = sanitize_text_field($_POST['section']);
+    if ( $section === '' ) {
+        wp_insert_term('New section', 'knowledgebase_cat');
+    } else {
+        wp_delete_term($section, 'knowledgebase_cat');
+    }
+}
+
+function vuln_ajax_db_write_admin_referer() {
+    // EXPECTED: authorization.ajax.missing_capability.db_write
+    global $wpdb;
+    check_admin_referer('plugin_save_row');
+    $wpdb->update($wpdb->prefix . 'plugin_rows', array('value' => $_POST['value']), array('id' => (int) $_POST['id']));
 }
