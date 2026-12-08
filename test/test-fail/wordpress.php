@@ -34,6 +34,7 @@
 // codevigilant.php.wordpress.ssrf.getpost.wp_remote.taint
 // codevigilant.php.wordpress.rce.getpost.file_get_contents_eval.chain
 // codevigilant.php.wordpress.insecure_deserialization.getpost.unserialize.direct
+// codevigilant.php.wordpress.lfi.extract_overwrite.include
 // =============================================================================
 
 // ---------------------------------------------------------------------------
@@ -234,4 +235,15 @@ function vuln_rce_file_get_contents_eval() {
 function vuln_deserialize() {
     // EXPECTED: insecure_deserialization.getpost.unserialize.direct
     $obj = unserialize($_POST['data']);
+}
+
+// ---------------------------------------------------------------------------
+// LFI — extract(EXTR_OVERWRITE) overwrites the resolved include path
+// ---------------------------------------------------------------------------
+
+function vuln_lfi_extract_overwrite_include( $data, $template_path ) {
+    // EXPECTED: lfi.extract_overwrite.include
+    $abs_path = SSP_PLUGIN_PATH . 'templates/' . $template_path . '.php';
+    extract( $data, EXTR_OVERWRITE );
+    include $abs_path;
 }

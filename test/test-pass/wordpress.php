@@ -143,3 +143,15 @@ function safe_deserialize_json() {
     $raw = sanitize_text_field($_POST['data']);
     $obj = json_decode($raw, true);
 }
+
+// ---------------------------------------------------------------------------
+// LFI — include path is a concatenated literal, not a bare variable
+// ---------------------------------------------------------------------------
+
+function safe_lfi_include_concatenated() {
+    $template = 'templates/episode.php';
+    if ( ! file_exists( SSP_PLUGIN_PATH . $template ) ) {
+        return;
+    }
+    include SSP_PLUGIN_PATH . $template;
+}

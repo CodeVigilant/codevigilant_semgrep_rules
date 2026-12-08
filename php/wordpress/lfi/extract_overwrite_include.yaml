@@ -1,0 +1,48 @@
+rules:
+  # ============================================================================
+  # CWE-98: extract() with EXTR_OVERWRITE before a variable include
+  #
+  # extract($data, EXTR_OVERWRITE) imports every caller-supplied array key into
+  # the current scope. If the same function then includes a *local variable*, a
+  # key named like that variable silently replaces the resolved template path, so
+  # a data array that carries request input turns into Local File Inclusion.
+  # Real-world shape (Seriously Simple Podcasting < 3.18.0, CVE-2026-144158):
+  #
+  #   extract( $data, EXTR_OVERWRITE );          // $abs_path / $template_path
+  #   ...
+  #   include $abs_path;                          // now caller-controlled
+  #
+  # The 3.18.0 fix keeps the resolved path out of the extracted scope
+  # (`$this->template_file`), so this rule stops firing - that is the intended
+  # discrimination, and it is why the include target is restricted to a plain
+  # local variable name.
+  # ============================================================================
+
+  - id: codevigilant.php.wordpress.lfi.extract_overwrite.include
+    message: "extract() with EXTR_OVERWRITE earlier in this function lets caller-supplied array keys overwrite the local include path (PHP variable injection -> Local File Inclusion). Keep the resolved path in a property or a name that is not extracted."
+    severity: WARNING
+    languages: [php]
+    patterns:
+      - pattern-either:
+          - pattern: include $PATH;
+          - pattern: include_once $PATH;
+          - pattern: require $PATH;
+          - pattern: require_once $PATH;
+      - pattern-inside: |
+          function $F(...) {
+            ...
+            extract($DATA, EXTR_OVERWRITE);
+            ...
+          }
+      - metavariable-regex:
+          metavariable: $PATH
+          regex: ^\$[A-Za-z_][A-Za-z0-9_]*$
+    metadata:
+      category: security
+      cwe: "CWE-98: Improper Control of Filename for Include/Require Statement in PHP Program ('PHP Remote File Inclusion')"
+      owasp: "A03:2021 - Injection"
+      technology: php
+      confidence: MEDIUM
+      references:
+        - https://www.php.net/manual/en/function.extract.php
+        - https://developer.wordpress.org/apis/security/
