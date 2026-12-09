@@ -466,6 +466,14 @@ def classify_cve_type(cve: dict) -> str:
         "rce": ["remote code execution", "rce", "command injection", "code injection"],
         "ssrf": ["server-side request forgery", "ssrf"],
         "lfi": ["local file inclusion", "path traversal", "directory traversal"],
+        # Arbitrary file read/download (CWE-22/73) is the read side of the
+        # traversal family; the lfi.* rules only match include/require, so
+        # file_get_contents()/readfile()/Imagick file-read sinks get their own
+        # class — same split classify_text_type already makes for Patchstack
+        # titles.  Must precede data_exposure: these descriptions say
+        # "sensitive information", which otherwise wins (CVE-2026-132598).
+        "file_read": ["arbitrary file read", "file read", "arbitrary file download",
+                      "file download", "arbitrary file disclosure"],
         # Wordfence/WPScan open-redirect prose; CWE-601 is often absent, and
         # "does not validate a user-supplied URL before redirecting to it"
         # matched nothing, so these CVEs were dropped as UNCLASSIFIED.
@@ -473,11 +481,15 @@ def classify_cve_type(cve: dict) -> str:
                           "redirect visitors to", "redirecting to it",
                           "redirect to an arbitrary", "unvalidated redirect",
                           "arbitrary url to redirect"],
+        # CWE-502 advisories routinely name "arbitrary file deletion" as a
+        # POP-chain impact (CVE-2026-148666 ninja-forms), so the deserializer
+        # keyword must be tested before file_deletion — otherwise the item is
+        # filed under a class whose rule (PR #214) cannot possibly match it.
+        "deserialization": ["deserializ", "unserialize"],
         "file_deletion": ["arbitrary file deletion", "arbitrary file delete",
                           "file deletion", "deletes arbitrary files",
                           "before deleting it", "delete image"],
         "rfi": ["remote file inclusion"],
-        "deserialization": ["deserialization", "insecure deserialization", "unserialize"],
         "csrf": ["cross-site request forgery", "csrf", "nonce check", "nonce checks",
                  "capability or nonce", "nonce"],
         "privilege_escalation": ["privilege escalation", "authentication bypass",
