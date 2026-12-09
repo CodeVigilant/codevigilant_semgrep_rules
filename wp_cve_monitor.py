@@ -671,6 +671,12 @@ def classify_text_type(text: str) -> str:
         ("ssrf", ["server-side request forgery", "ssrf"]),
         ("file_deletion", ["arbitrary file deletion", "file deletion", "delete files",
                            "unlink"]),
+        # "Arbitrary File Read"/"File Download" advisories (CWE-22) are the read
+        # side of the traversal family, but the include rules under lfi.* do not
+        # cover file-read sinks (file_get_contents/readfile/fopen).  They get
+        # their own class so coverage is judged against a file-read rule only.
+        ("file_read", ["arbitrary file read", "file read", "arbitrary file download",
+                       "file download", "arbitrary file disclosure"]),
         ("lfi", ["local file inclusion", "path traversal", "directory traversal",
                  "file inclusion"]),
         ("xss", ["cross-site scripting", "xss", "content injection"]),
@@ -894,6 +900,13 @@ def analyze_coverage(vuln_type: str, vuln_pattern: str, existing_rules: dict) ->
         "lfi": {
             "rule_patterns": ["lfi", "dynamic_include"],
             "pattern_keywords": ["include", "require", "path", "directory"],
+        },
+        # File-read sinks are a separate family: lfi.* rules match include/require
+        # only, so matching them here would report a false "strong" for a
+        # file_get_contents()-style traversal (draft rule: .lfi.file_read_traversal).
+        "file_read": {
+            "rule_patterns": ["file_read", "file_read_traversal"],
+            "pattern_keywords": ["file_get_contents", "readfile", "fopen", "file"],
         },
         "file_deletion": {
             "rule_patterns": ["file_deletion", "unlink", "wp_delete_file"],
