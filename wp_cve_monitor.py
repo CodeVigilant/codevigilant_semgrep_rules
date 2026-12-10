@@ -974,13 +974,14 @@ def analyze_coverage(vuln_type: str, vuln_pattern: str, existing_rules: dict) ->
             "rule_patterns": ["info_disclosure", "information"],
             "pattern_keywords": ["phpinfo", "var_dump", "print_r", "backtrace"],
         },
-        # Known class, no targeting rule family.  The debug-dump rules under
-        # info_disclosure.* only catch print_r/var_dump/phpinfo style leaks; a
-        # "sensitive data written to a web-reachable file" finding (CWE-538) is
-        # adjacent at best, so this stays deliberately unmapped instead of being
-        # reported as strongly covered.
+        # "Sensitive data written to a web-reachable file" (CWE-538).  The
+        # debug-dump rules under info_disclosure.* only catch print_r/var_dump/
+        # phpinfo style leaks, so this class has its own rule family:
+        # data_exposure.uploads.request_dump (payload under wp-content/uploads)
+        # and data_exposure.plugin_dir.error_log_dump (log inside the plugin
+        # directory).
         "data_exposure": {
-            "rule_patterns": [],
+            "rule_patterns": ["data_exposure"],
             "pattern_keywords": ["file_put_contents", "error_log", "debug"],
         },
         "auth_bypass": {
@@ -1146,13 +1147,31 @@ def main():
             new_nvd.append(v)
 
     seen_ids.clear()
+    # One advisory normally appears twice — as an NVD CVE entry and as the
+    # Patchstack disclosure it originated from.  Counting both reports the same
+    # gap twice, so drop a disclosure that this cycle already saw from NVD with
+    # the same plugin slug and vulnerability class.
+    nvd_pairs = {
+        ((v.get("plugin_slug") or "").strip().lower(), v.get("vuln_type", "unknown"))
+        for v in new_nvd
+        if v.get("plugin_slug")
+    }
+    cross_channel_dupes = 0
+    dropped_disc = set()
     for d in ps_all:
         did = d["id"]
-        # A disclosure whose CVE was already reported via NVD is not "new"
         if did in seen_disc or did in seen_ids:
+            continue
+        if ((d.get("plugin_slug") or "").strip().lower(), d.get("vuln_type", "unknown")) in nvd_pairs:
+            cross_channel_dupes += 1
+            # Mark as consumed, otherwise the same disclosure resurfaces as
+            # "new" on the next cycle now that its CVE is already processed.
+            dropped_disc.add(did)
             continue
         seen_ids.add(did)
         new_ps.append(d)
+    if cross_channel_dupes:
+        print(f"[INFO] Dropped {cross_channel_dupes} disclosure(s) already reported via NVD")
 
     seen_ids.clear()
     for e in edb_all:
@@ -1210,6 +1229,7 @@ def main():
     # ── 4. Persist state ────────────────────────────────────────────────
     processed.update(v["cve_id"] for v in new_nvd)
     seen_disc.update(d["id"] for d in new_ps)
+    seen_disc.update(dropped_disc)
     seen_expl.update(e["id"] for e in new_edb)
     state["processed_cves"] = sorted(processed)
     state["seen_disclosures"] = sorted(seen_disc)
