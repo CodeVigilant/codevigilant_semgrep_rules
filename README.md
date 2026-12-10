@@ -7,10 +7,10 @@ A curated collection of Semgrep security rules for **WordPress and PHP developme
 ## Quick Start
 
 ```bash
-# Run ALL rules (117 total)
+# Run ALL rules (119 total)
 semgrep --config php/ <folder-to-scan>
 
-# Run CodeVigilant original security rules only (30 rules)
+# Run CodeVigilant original security rules only (32 rules)
 semgrep --config php/wordpress/ <folder-to-scan>
 
 # Run WordPress/VIP coding standard rules (87 rules)
@@ -41,6 +41,7 @@ When rules are ported from other tools, we clearly credit the original source in
 | Server-Side Request Forgery (SSRF) | 5 | Original |
 | Remote Code Execution (RCE) | 12 | Original + Ported |
 | Insecure Deserialization | 1 | Original |
+| Sensitive Data Exposure | 2 | Original |
 | Input Validation | 5 | Ported |
 | File Inclusion (LFI/RFI) | 3 | Ported |
 | Open Redirect | 3 | Ported |
@@ -50,16 +51,16 @@ When rules are ported from other tools, we clearly credit the original source in
 | VIP-Specific Security | 21 | Ported |
 | WordPress Security | 13 | Ported |
 | PHP Security | 19 | Ported |
-| **Total** | **117** | **All Categories** |
+| **Total** | **119** | **All Categories** |
 
 ## Attribution & Credits
 
-This repository contains **117 total rules**:
-- **30 original CodeVigilant rules** (php/wordpress/)
+This repository contains **119 total rules**:
+- **32 original CodeVigilant rules** (php/wordpress/)
 - **87 ported rules** from WPCS/VIPCS (php/coding-standards/)
 
 ### Original CodeVigilant Rules
-Core security rules developed by the CodeVigilant team covering SQLi, XSS, SSRF, RCE, and deserialization patterns.
+Core security rules developed by the CodeVigilant team covering SQLi, XSS, SSRF, RCE, deserialization and sensitive-data-exposure patterns.
 
 ### Ported from WordPress Coding Standards (WPCS)
 Selected security-focused rules converted from PHPCS sniffs.
@@ -109,7 +110,7 @@ Rules that detect code quality or style issues are not included in this reposito
 
 ```
 php/
-  wordpress/                    # Original CodeVigilant rules (30 rules)
+  wordpress/                    # Original CodeVigilant rules (32 rules)
     SQLi/                       # SQL Injection (19 rules)
       getpost.yaml              # $_GET, $_POST sources
       cookie.yaml               # $_COOKIE source
@@ -127,6 +128,8 @@ php/
       rce_basic-fileGetContents-eval.yaml
     deserialisation/            # Insecure Deserialization (1 rule)
       deserialize.yaml
+    data-exposure/              # Sensitive data in web-reachable files (2 rules)
+      exposed-file-write.yaml
 
   coding-standards/             # Ported from WPCS/VIPCS (87 rules)
     security/                   # 22 rules - escaping, validation, nonce, templates
@@ -182,6 +185,7 @@ All rule IDs follow: `codevigilant.php.<namespace>.<category>.<source>.<pattern-
 | SSRF | `ssrf` |
 | RCE | `rce` |
 | Deserialization | `insecure_deserialization` |
+| Sensitive Data Exposure | `data_exposure` |
 
 ## Contributing
 

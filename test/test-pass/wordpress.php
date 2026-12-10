@@ -143,3 +143,15 @@ function safe_deserialize_json() {
     $raw = sanitize_text_field($_POST['data']);
     $obj = json_decode($raw, true);
 }
+
+// ---------------------------------------------------------------------------
+// Sensitive data exposure — non-sensitive artefacts only, no user data dumped
+// ---------------------------------------------------------------------------
+
+function safe_log_outside_webroot() {
+    error_log(serialize($_POST, true), 3, '/var/log/myplugin-diagnostics.log');
+}
+
+function safe_log_static_message() {
+    error_log('myplugin: sync finished', 3, __DIR__ . '/debug.log');
+}
