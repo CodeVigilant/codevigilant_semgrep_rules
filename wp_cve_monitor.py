@@ -450,6 +450,12 @@ CWE_TYPE_MAP = {
 }
 
 
+INCLUSION_PROSE_RE = re.compile(
+    r"(local file inclusion|remote file inclusion|file inclusion|"
+    r"include and execute|include a file|includes? a file)"
+)
+
+
 def classify_cve_type(cve: dict) -> str:
     """Classify vulnerability type from CVE data."""
     desc_text = " ".join(
@@ -465,15 +471,23 @@ def classify_cve_type(cve: dict) -> str:
                 "store javascript", "javascript that runs", "unfiltered_html"],
         "rce": ["remote code execution", "rce", "command injection", "code injection"],
         "ssrf": ["server-side request forgery", "ssrf"],
-        "lfi": ["local file inclusion", "path traversal", "directory traversal"],
         # Arbitrary file read/download (CWE-22/73) is the read side of the
         # traversal family; the lfi.* rules only match include/require, so
         # file_get_contents()/readfile()/Imagick file-read sinks get their own
         # class — same split classify_text_type already makes for Patchstack
-        # titles.  Must precede data_exposure: these descriptions say
-        # "sensitive information", which otherwise wins (CVE-2026-132598).
+        # titles.  Must precede lfi: Wordfence reads "Directory Traversal ...
+        # read the contents of arbitrary files" (CVE-2026-125057 Material
+        # Dashboard, CVE-2026-130009 QRcdr) and the traversal keyword used to
+        # file those under lfi, whose include rules cannot match a read sink —
+        # a false "CAUGHT (strong, 3 rules)".  Must also precede data_exposure:
+        # these descriptions say "sensitive information", which otherwise wins
+        # (CVE-2026-132598).  `_classify_read_vs_include` restores lfi when the
+        # prose is genuinely inclusion-based.
         "file_read": ["arbitrary file read", "file read", "arbitrary file download",
-                      "file download", "arbitrary file disclosure"],
+                      "file download", "arbitrary file disclosure",
+                      "read the contents of arbitrary files", "read arbitrary files",
+                      "read files outside"],
+        "lfi": ["local file inclusion", "path traversal", "directory traversal"],
         # Wordfence/WPScan open-redirect prose; CWE-601 is often absent, and
         # "does not validate a user-supplied URL before redirecting to it"
         # matched nothing, so these CVEs were dropped as UNCLASSIFIED.
@@ -511,8 +525,20 @@ def classify_cve_type(cve: dict) -> str:
         # Embedded Sensitive Data".  None of the information_disclosure keywords below
         # match it, so these CVEs used to classify as "unknown" and get dropped by the
         # `vuln_type != unknown` gate even when the slug was known.
+        #
+        # Must precede information_disclosure: a file/export left where anyone can
+        # fetch it (UsersWP predictable temp export CVE-2026-141420, PayTR public
+        # callback error log CVE-2026-145502) used to classify as
+        # information_disclosure and inherit a false "CAUGHT (strong, 7 rules)" from
+        # the info_disclosure.* debug-dump rules (print_r/var_dump/phpinfo), which
+        # cannot match a web-reachable file at all.  data_exposure is deliberately
+        # unmapped, so these now report no_mapping (MISSED) instead.
         "data_exposure": ["sensitive information", "embedded sensitive data",
                           "sensitive data exposure", "debugging code",
+                          "publicly accessible", "predictable filename",
+                          "predictable location", "publicly accessible location",
+                          "backup archives", "export files",
+                          "without access protection", "does not protect",
                           # WooCommerce deferred-email job retaining the plaintext
                           # password (CVE-2026-103328): no CWE, no earlier keyword,
                           # so it dropped as UNCLASSIFIED.  It has no matching rule
@@ -520,10 +546,7 @@ def classify_cve_type(cve: dict) -> str:
                           # the honest verdict rather than a silent drop.
                           "plaintext password", "plain text password",
                           "unencrypted password", "password stored in plaintext"],
-        "information_disclosure": ["information disclosure", "publicly accessible",
-                                   "predictable filename", "predictable location",
-                                   "backup archives", "export files",
-                                   "without access protection", "does not protect"],
+        "information_disclosure": ["information disclosure"],
         "auth_bypass": ["one-time password", "otp", "does not validate the submitted",
                         "stored secret", "authentication bypass"],
     }
@@ -532,10 +555,17 @@ def classify_cve_type(cve: dict) -> str:
             # Short tokens ("rce", "otp", "xss") must match whole words — plain
             # substring matching classified "source" as RCE ("...rce").
             if len(kw) <= 6 and re.fullmatch(r"[a-z0-9_-]+", kw):
-                if re.search(rf"(?<![a-z0-9]){re.escape(kw)}(?![a-z0-9])", desc_text):
-                    return vuln_type
-            elif kw in desc_text:
-                return vuln_type
+                hit = re.search(rf"(?<![a-z0-9]){re.escape(kw)}(?![a-z0-9])", desc_text)
+            else:
+                hit = kw in desc_text
+            if not hit:
+                continue
+            # A read keyword must not steal a real file-inclusion advisory:
+            # "Local File Inclusion ... read arbitrary files" is still lfi,
+            # because the sink the CVE describes is include/require.
+            if vuln_type == "file_read" and INCLUSION_PROSE_RE.search(desc_text):
+                return "lfi"
+            return vuln_type
     # CWE fallback, consulted ONLY when no keyword matched.  The CNA's
     # weaknesses[] carried a usable CWE for most sampled drops, so a CVE whose
     # prose says "authorisation checks" / "does not validate URLs before
