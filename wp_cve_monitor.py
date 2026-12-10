@@ -520,6 +520,25 @@ def classify_cve_type(cve: dict) -> str:
                 "uncontrolled resource consumption", "resource consumption",
                 "without limits or throttling", "no rate limiting",
                 "missing rate limiting", "unbounded"],
+        # Forgeable-signature auth bypass (CWE-287/807/345): the plugin
+        # validates a MAC/hook signature against an empty or request-supplied
+        # key.  Must precede idor ("does not verify ...") and auth_bypass
+        # (whose only merged rules are current_user_can/hardcoded_capability,
+        # i.e. CWE-862 checks that cannot see signature maths).  These CVEs
+        # used to classify as "unknown" and be dropped pre-analysis:
+        # CVE-2026-145501 paytr-sanal-pos, CVE-2026-123120 gitland gateway,
+        # CVE-2026-137784 newsletter (all "empty/absent signing key").
+        # No merged rule covers this shape -- open PR #256 (HMAC verification
+        # key taken from request data) does -- so the class is deliberately
+        # unmapped and reports no_mapping (MISSED) instead of a false CAUGHT.
+        "signature_forgery": ["keyed cryptographic mac", "signing key",
+                              "signature computed", "does not authenticate",
+                              "does not validate the signature",
+                              "does not verify the signature",
+                              "without verifying the signature",
+                              "notification signature", "compute a valid",
+                              "forged signature", "forge a valid",
+                              "forgeable signature", "hmac"],
         "csrf": ["cross-site request forgery", "csrf", "nonce check", "nonce checks",
                  "capability or nonce", "nonce"],
         "privilege_escalation": ["privilege escalation", "authentication bypass",
@@ -739,6 +758,12 @@ def classify_text_type(text: str) -> str:
                  "file inclusion"]),
         ("xss", ["cross-site scripting", "xss", "content injection"]),
         ("csrf", ["cross-site request forgery", "csrf"]),
+        # Order before idor: "does not verify the signature" also matches
+        # idor's "does not verify".
+        ("signature_forgery", ["signature forgery", "forged signature",
+                              "forgeable signature", "forge a valid",
+                              "signing key", "hmac",
+                              "notification signature"]),
         ("idor", ["insecure direct object reference", "idor",
                   "broken access control", "missing authorization",
                   "missing capability", "arbitrary post", "arbitrary option"]),
