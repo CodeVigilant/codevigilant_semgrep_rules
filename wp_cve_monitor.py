@@ -235,6 +235,53 @@ def fetch_nvd_structured_gap(since: Optional[datetime], cap_days: int = 3) -> li
     return out
 
 
+def fetch_nvd_structured_window(days: int = 7) -> list:
+    """Unfiltered sweep of the whole lookback window, kept only for WP packages.
+
+    `keywordSearch=WordPress` indexes the description text only.  A
+    Patchstack-CNA record whose prose never says "WordPress"
+    ("Unrestricted Upload of File with Dangerous Type vulnerability in
+    <vendor> <product> ... This issue affects <product>") is therefore invisible
+    to the keyword query even though its `affected[]` block carries
+    `collectionURL: https://wordpress.org/plugins`.
+
+    Measured 2026-12-10 on an 8-day window: 8234 raw records, 949 with a WP
+    signal, 65 absent from state, 55 of them accepted by every gate — i.e. a
+    pure query miss that no keyword widening reaches.  The 4 h gap sweep only
+    covers records published since the previous run, so anything older than
+    that stays invisible forever.  Sweeping the whole window closes it; the
+    `affected[]`/reference requirement keeps the non-WordPress flood out.
+    """
+    end_date = datetime.now(timezone.utc)
+    start_date = end_date - timedelta(days=days)
+    out, start_index, fetched, total = [], 0, 0, None
+    while True:
+        query = urllib.parse.urlencode({
+            "pubStartDate": start_date.strftime("%Y-%m-%dT%H:%M:%S.000+00:00"),
+            "pubEndDate": end_date.strftime("%Y-%m-%dT%H:%M:%S.000+00:00"),
+            "resultsPerPage": 2000,
+            "startIndex": start_index,
+        })
+        data = http_get_json("https://services.nvd.nist.gov/rest/json/cves/2.0?" + query,
+                             timeout=180)
+        if not data or "vulnerabilities" not in data:
+            print("[WARN] NVD structured window sweep failed at startIndex", start_index)
+            break
+        total = data.get("totalResults", 0)
+        batch = data.get("vulnerabilities", [])
+        fetched += len(batch)
+        for v in batch:
+            item = nvd_item_from_record(v.get("cve", {}), require_struct=True)
+            if item:
+                out.append(item)
+        if fetched >= total or not batch:
+            break
+        start_index += len(batch)
+    print(f"[INFO] NVD structured window sweep {days}d: {fetched} records, "
+          f"{len(out)} WordPress packages")
+    return out
+
+
 WP_EXT_RE = re.compile(
     r"(?:plugin|theme)\s+(?:for\s+WordPress|for\s+the\s+WordPress)|"
     r"WordPress\s+(?:plugin|theme)|"
@@ -1174,12 +1221,17 @@ def main():
     # ── 1. Collect from all three channels ──────────────────────────────
     nvd_all = fetch_nvd_wordpress_cves()
     nvd_gap = fetch_nvd_structured_gap(parse_state_time(state.get("last_check")))
-    if nvd_gap:
-        already = {v.get("cve_id") for v in nvd_all}
-        added = [i for i in nvd_gap if i["cve_id"] not in already]
-        nvd_all.extend(added)
-        print(f"[INFO] NVD total after structured gap sweep: {len(nvd_all)} "
-              f"(+{len(added)} new ids)")
+    nvd_win = fetch_nvd_structured_window(LOOKBACK_DAYS)
+    already = {v.get("cve_id") for v in nvd_all}
+    added = [i for i in nvd_gap if i["cve_id"] not in already]
+    nvd_all.extend(added)
+    print(f"[INFO] NVD total after structured gap sweep: {len(nvd_all)} "
+          f"(+{len(added)} new ids)")
+    already = {v.get("cve_id") for v in nvd_all}
+    added_win = [i for i in nvd_win if i["cve_id"] not in already]
+    nvd_all.extend(added_win)
+    print(f"[INFO] NVD total after structured window sweep: {len(nvd_all)} "
+          f"(+{len(added_win)} new ids)")
     ps_all = fetch_patchstack_disclosures()
     edb_all = fetch_exploitdb_wordpress()
 
