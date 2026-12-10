@@ -1,0 +1,72 @@
+rules:
+  - id: codevigilant.php.wordpress.data_exposure.uploads.request_dump
+    mode: taint
+    languages: [php]
+    message: >
+      Request or database data is written into a file inside the WordPress
+      uploads directory. wp-content/uploads is served directly by the web
+      server, so a serialized dump there is readable by anyone who can guess
+      or enumerate the filename (CWE-538). Write diagnostics outside the web
+      root, use a non-guessable filename under a protected directory, and
+      delete the file after use.
+    metadata:
+      category: security
+      cwe: "CWE-538: Insertion of Sensitive Information into Externally-Accessible File or Directory"
+      owasp: "A01:2021 - Broken Access Control"
+      technology: wordpress
+      confidence: MEDIUM
+      references:
+        - https://developer.wordpress.org/reference/functions/wp_upload_dir/
+    severity: WARNING
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $_GET
+              - pattern: $_POST
+              - pattern: $_REQUEST
+              - pattern: $_COOKIE
+              - pattern: $WPDB->get_results(...)
+              - pattern: $WPDB->get_row(...)
+              - pattern: $WPDB->get_col(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: file_put_contents($PATH, $DATA)
+              - pattern: file_put_contents($PATH, $DATA, $FLAGS)
+          - metavariable-regex:
+              metavariable: $PATH
+              regex: (?i).*(wp_upload_dir|/uploads|uploads/|UPLOADS).*
+          - focus-metavariable: $DATA
+      - patterns:
+          - pattern-inside: |
+              $DIR = wp_upload_dir(...);
+              ...
+          - pattern-either:
+              - pattern: file_put_contents(<... $DIR ...>, $DATA)
+          - focus-metavariable: $DATA
+
+  - id: codevigilant.php.wordpress.data_exposure.plugin_dir.error_log_dump
+    languages: [php]
+    mode: search
+    message: >
+      A serialized request or database payload is appended to a log file that
+      lives inside the plugin directory. Plugin directories are normally
+      web-reachable, so the log can be downloaded directly (CWE-538). Log to
+      the system log, or keep the file outside the web root.
+    metadata:
+      category: security
+      cwe: "CWE-538: Insertion of Sensitive Information into Externally-Accessible File or Directory"
+      owasp: "A01:2021 - Broken Access Control"
+      technology: wordpress
+      confidence: MEDIUM
+      references:
+        - https://www.php.net/manual/en/function.error-log.php
+    severity: WARNING
+    patterns:
+      - pattern-either:
+          - pattern: error_log($DATA, 3, <... __DIR__ ...>)
+          - pattern: error_log($DATA, 3, <... __FILE__ ...>)
+          - pattern: error_log($DATA, 3, <... plugin_dir_path(...) ...>)
+      - metavariable-regex:
+          metavariable: $DATA
+          regex: (?s).*(serialize|json_encode|print_r|var_export)\(.*(\$_(GET|POST|REQUEST|COOKIE)|->get_results|->get_row|->get_col).*

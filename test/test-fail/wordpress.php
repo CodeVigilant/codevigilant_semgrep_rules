@@ -34,6 +34,8 @@
 // codevigilant.php.wordpress.ssrf.getpost.wp_remote.taint
 // codevigilant.php.wordpress.rce.getpost.file_get_contents_eval.chain
 // codevigilant.php.wordpress.insecure_deserialization.getpost.unserialize.direct
+// codevigilant.php.wordpress.data_exposure.uploads.request_dump
+// codevigilant.php.wordpress.data_exposure.plugin_dir.error_log_dump
 // =============================================================================
 
 // ---------------------------------------------------------------------------
@@ -234,4 +236,34 @@ function vuln_rce_file_get_contents_eval() {
 function vuln_deserialize() {
     // EXPECTED: insecure_deserialization.getpost.unserialize.direct
     $obj = unserialize($_POST['data']);
+}
+
+// ---------------------------------------------------------------------------
+// Sensitive data exposure — request dump written under wp-content/uploads
+// ---------------------------------------------------------------------------
+
+function vuln_data_exposure_uploads_dump() {
+    // EXPECTED: data_exposure.uploads.request_dump
+    $upload = wp_upload_dir();
+    file_put_contents($upload['basedir'] . '/order-export.txt', serialize($_POST));
+}
+
+// ---------------------------------------------------------------------------
+// Sensitive data exposure — database rows dumped to a web-reachable file
+// ---------------------------------------------------------------------------
+
+function vuln_data_exposure_uploads_db_dump() {
+    // EXPECTED: data_exposure.uploads.request_dump
+    global $wpdb;
+    $rows = $wpdb->get_results("SELECT * FROM {$wpdb->prefix}users");
+    file_put_contents(trailingslashit(wp_upload_dir()['basedir']) . 'users.log', serialize($rows));
+}
+
+// ---------------------------------------------------------------------------
+// Sensitive data exposure — serialized request payload appended to plugin log
+// ---------------------------------------------------------------------------
+
+function vuln_data_exposure_error_log() {
+    // EXPECTED: data_exposure.plugin_dir.error_log_dump
+    error_log(serialize($_REQUEST), 3, __DIR__ . '/debug.log');
 }
