@@ -504,6 +504,22 @@ def classify_cve_type(cve: dict) -> str:
                           "file deletion", "deletes arbitrary files",
                           "before deleting it", "delete image"],
         "rfi": ["remote file inclusion"],
+        # CWE-400/CWE-770 DoS ("Allocation of Resources Without Limits or
+        # Throttling", "denial of service").  Without these keywords a DoS
+        # advisory classified as "unknown" and was DROPPED by the
+        # `vuln_type != unknown` gate on the NVD channel (CVE-2026-148762
+        # booking-activities) while its Patchstack twin surfaced as no_mapping
+        # — i.e. the same vulnerability was invisible on one channel and
+        # unlabelled on the other.  dos stays deliberately unmapped in
+        # category_mapping: the dos.* rules only match concrete perf smells
+        # (ORDER BY RAND, nopaging, huge posts_per_page), never "missing rate
+        # limiting", so claiming partial coverage from that family would be a
+        # false CAUGHT.  Classified + no_mapping is the honest verdict.
+        "dos": ["denial of service", "denial-of-service",
+                "allocation of resources without limits",
+                "uncontrolled resource consumption", "resource consumption",
+                "without limits or throttling", "no rate limiting",
+                "missing rate limiting", "unbounded"],
         "csrf": ["cross-site request forgery", "csrf", "nonce check", "nonce checks",
                  "capability or nonce", "nonce"],
         "privilege_escalation": ["privilege escalation", "authentication bypass",
@@ -737,6 +753,12 @@ def classify_text_type(text: str) -> str:
         # classify as "unknown" and render as no_mapping in the tracking comment.
         ("data_exposure", ["sensitive data exposure", "sensitive data", "debugging code"]),
         ("auth_bypass", ["otp", "one-time password", "password reset"]),
+        # Patchstack titles use "Denial of Service" / "Allocation of Resources
+        # Without Limits"; unclassified they render as unknown/no_mapping.
+        ("dos", ["denial of service", "denial-of-service",
+                 "allocation of resources without limits",
+                 "resource consumption", "without limits or throttling",
+                 "rate limiting"]),
         ("subscriber_data_access", ["export", "backup"]),
     ]
     for vtype, kws in ordered:
