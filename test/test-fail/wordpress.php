@@ -34,6 +34,7 @@
 // codevigilant.php.wordpress.ssrf.getpost.wp_remote.taint
 // codevigilant.php.wordpress.rce.getpost.file_get_contents_eval.chain
 // codevigilant.php.wordpress.insecure_deserialization.getpost.unserialize.direct
+// codevigilant.php.wordpress.auth.identity_lookup_first_result
 // =============================================================================
 
 // ---------------------------------------------------------------------------
@@ -234,4 +235,29 @@ function vuln_rce_file_get_contents_eval() {
 function vuln_deserialize() {
     // EXPECTED: insecure_deserialization.getpost.unserialize.direct
     $obj = unserialize($_POST['data']);
+}
+
+// ---------------------------------------------------------------------------
+// Auth — SSO identity lookup returns the first loosely matching user
+// ---------------------------------------------------------------------------
+
+function vuln_get_user_by_identity_first_result($subject_identity) {
+    // EXPECTED: auth.identity_lookup_first_result
+    $user_query = new WP_User_Query(
+        array(
+            'meta_query' => array(
+                array(
+                    'key'   => 'openid-connect-generic-subject-identity',
+                    'value' => $subject_identity,
+                ),
+            ),
+        )
+    );
+
+    if ( $user_query->get_total() > 0 ) {
+        $users = $user_query->get_results();
+        return $users[0];
+    }
+
+    return false;
 }
