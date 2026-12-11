@@ -1,0 +1,35 @@
+rules:
+  - id: codevigilant.php.wordpress.auth.token_iv_from_request
+    mode: taint
+    languages: [php]
+    message: |
+      Request-controlled initialization vector passed to openssl_decrypt(). AES-CBC is malleable: when an
+      attacker can choose the IV, they can flip bits in a selected plaintext block, so a token such as
+      "ID|user_login|timestamp" can be redirected to another user (including an administrator) while the rest
+      of the plaintext stays valid. Generate the IV randomly on the server, store it beside the ciphertext,
+      and authenticate the token (HMAC before decryption, or an AEAD cipher such as AES-256-GCM) before any
+      value taken from it is trusted.
+    severity: CRITICAL
+    metadata:
+      category: security
+      cwe: "CWE-329: Generation of Predictable IV with CBC Mode"
+      owasp: "A07:2021 - Identification and Authentication Failures"
+      technology: wordpress
+      confidence: MEDIUM
+      references:
+        - https://www.wordfence.com/threat-intel/vulnerabilities/id/be14a2b6-1d97-42cd-a44e-c2aa6171335a
+        - https://developer.wordpress.org/apis/security/
+        - https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html
+    pattern-sources:
+      - pattern: $_GET[...]
+      - pattern: $_POST[...]
+      - pattern: $_REQUEST[...]
+      - pattern: $_COOKIE[...]
+      - pattern: $_SERVER[...]
+    pattern-sanitizers:
+      - pattern: intval(...)
+      - pattern: absint(...)
+    pattern-sinks:
+      - patterns:
+          - pattern: openssl_decrypt($DATA, $CIPHER, $KEY, $OPTIONS, $IV)
+          - focus-metavariable: $IV
