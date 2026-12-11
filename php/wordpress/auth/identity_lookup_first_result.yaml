@@ -1,0 +1,64 @@
+rules:
+  # ============================================================================
+  # WORDPRESS AUTHENTICATION IDENTITY RULES
+  # CWE-266: Incorrect Privilege Assignment
+  #
+  # SSO / OAuth / OIDC bridges resolve an external subject identity to a local
+  # WordPress user. When the lookup is a meta query whose result is taken from
+  # the first row returned, any row that *loosely* matches wins: WordPress casts
+  # numeric meta values in the generated SQL, so subject "0123" can match a
+  # stored "123", and a sanitised/derived claim can match a different account.
+  # The authenticating request is then attached to that account, which is
+  # privilege escalation when the matched account has more rights.
+  #
+  # Fix pattern: iterate the candidate rows and require the stored identity to
+  # be byte-identical to the claimed identity before returning it.
+  # ============================================================================
+
+  - id: codevigilant.php.wordpress.auth.identity_lookup_first_result
+    mode: search
+    languages: [php]
+    severity: HIGH
+    message: >-
+      Authentication identity lookup returns the first row of a user query
+      instead of requiring an exact identity match. A loosely matching row can
+      resolve to a different (higher-privileged) account. Compare the stored
+      identity against the claimed identity for every candidate row and only
+      return the exact match.
+    metadata:
+      category: security
+      cwe: "CWE-266: Incorrect Privilege Assignment"
+      owasp: "A01:2021 - Broken Access Control"
+      technology: wordpress
+      confidence: MEDIUM
+      references:
+        - https://cwe.mitre.org/data/definitions/266.html
+        - https://developer.wordpress.org/reference/classes/wp_user_query/
+    patterns:
+      - pattern-inside: |
+          function $FUNC(...) { ... }
+      - metavariable-regex:
+          metavariable: $FUNC
+          regex: (?i).*(identity|subject|sso|oauth|openid|saml|sso_user|link_user|map_user).*
+      - pattern-either:
+          - pattern: |
+              $Q = new WP_User_Query(...);
+              ...
+              return $Q->get_results()[0];
+          - pattern: |
+              $Q = new WP_User_Query(...);
+              ...
+              $USERS = $Q->get_results();
+              ...
+              return $USERS[0];
+          - pattern: |
+              $Q = new WP_User_Query(...);
+              ...
+              return $Q->get_results()[0]->ID;
+          - pattern: |
+              $USERS = get_users(...);
+              ...
+              return $USERS[0];
+      # The fixed shape returns a row only after an exact comparison.
+      - pattern-not-inside: |
+          foreach ($ARR as $VAL) { ... }

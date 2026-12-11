@@ -143,3 +143,34 @@ function safe_deserialize_json() {
     $raw = sanitize_text_field($_POST['data']);
     $obj = json_decode($raw, true);
 }
+
+// ---------------------------------------------------------------------------
+// Auth — SSO identity lookup requires an exact stored-identity match
+// ---------------------------------------------------------------------------
+
+function safe_get_user_by_identity_exact($subject_identity) {
+    global $wpdb;
+
+    $user_query = new WP_User_Query(
+        array(
+            'meta_query' => array(
+                array(
+                    'key'   => 'openid-connect-generic-subject-identity',
+                    'value' => $subject_identity,
+                ),
+            ),
+        )
+    );
+
+    foreach ( $user_query->get_results() as $user ) {
+        $stored = array_merge(
+            get_user_meta( $user->ID, 'openid-connect-generic-subject-identity', false ),
+            get_user_meta( $user->ID, $wpdb->get_blog_prefix() . 'openid-connect-generic-subject-identity', false )
+        );
+        if ( in_array( strval( $subject_identity ), array_map( 'strval', $stored ), true ) ) {
+            return $user;
+        }
+    }
+
+    return false;
+}
