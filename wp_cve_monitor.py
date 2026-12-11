@@ -548,6 +548,12 @@ def classify_cve_type(cve: dict) -> str:
         "sql_injection": ["sql injection", "sqli", "blind sql"],
         "xss": ["cross-site scripting", "xss", "reflected xss", "stored xss",
                 "does not sanitise", "does not sanitize", "does not escape",
+                # Plural-subject WPScan prose ("WPForms Pro …, WPForms  …
+                # do not escape the location URLs … allowing users with the
+                # Author role to inject arbitrary HTML") matched nothing and
+                # dropped CVE-2026-121846 at the UNCLASSIFIED gate on every 7d
+                # window.  Same sink as the singular form.
+                "do not sanitise", "do not sanitize", "do not escape",
                 "store javascript", "javascript that runs", "unfiltered_html"],
         "rce": ["remote code execution", "rce", "command injection", "code injection"],
         "ssrf": ["server-side request forgery", "ssrf"],
@@ -643,6 +649,11 @@ def classify_cve_type(cve: dict) -> str:
                  "does not properly restrict", "does not verify", "does not restrict",
                  "belongs to the requesting user", "authorized to modify",
                  "access control", "does not check that",
+                 # Plural subject again ("WPForms Pro …, WPForms … do not check
+                 # that a post submitted to a dynamic choices field is visible")
+                 # — CVE-2026-121845 dropped UNCLASSIFIED; class is CWE-639
+                 # hidden-post access, so idor (no_mapping) is the honest slot.
+                 "do not check that",
                  # CWE-862/639 phrasings: "vulnerable to authorization bypass ...
                  # not properly verifying that a user is authorized" used to
                  # classify as unknown and drop the CVE (CVE-2026-133936).
