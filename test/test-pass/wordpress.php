@@ -143,3 +143,13 @@ function safe_deserialize_json() {
     $raw = sanitize_text_field($_POST['data']);
     $obj = json_decode($raw, true);
 }
+
+// ---------------------------------------------------------------------------
+// Authentication token — server-generated IV, authenticated empty request
+// ---------------------------------------------------------------------------
+
+function safe_auth_token_server_iv() {
+    $iv    = substr(hash('sha256', wp_salt('auth'), true), 0, 16);
+    $plain = openssl_decrypt($stored_token, 'AES-256-CBC', substr(AUTH_KEY, 0, 32), OPENSSL_RAW_DATA, $iv);
+    return $plain;
+}

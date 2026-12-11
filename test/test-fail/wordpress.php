@@ -34,6 +34,7 @@
 // codevigilant.php.wordpress.ssrf.getpost.wp_remote.taint
 // codevigilant.php.wordpress.rce.getpost.file_get_contents_eval.chain
 // codevigilant.php.wordpress.insecure_deserialization.getpost.unserialize.direct
+// codevigilant.php.wordpress.auth.token_iv_from_request
 // =============================================================================
 
 // ---------------------------------------------------------------------------
@@ -234,4 +235,19 @@ function vuln_rce_file_get_contents_eval() {
 function vuln_deserialize() {
     // EXPECTED: insecure_deserialization.getpost.unserialize.direct
     $obj = unserialize($_POST['data']);
+}
+
+// ---------------------------------------------------------------------------
+// Authentication token — request-controlled IV in AES-CBC decryption
+// ---------------------------------------------------------------------------
+
+function vuln_auth_token_iv_from_request() {
+    // EXPECTED: auth.token_iv_from_request
+    $token = base64_decode($_GET['rencoo']);
+    $iv    = base64_decode($_GET['rencii']);
+    $plain = openssl_decrypt($token, 'AES-256-CBC', substr(AUTH_KEY, 0, 32), OPENSSL_RAW_DATA, $iv);
+    $parts = explode('|', $plain);
+    if (!empty($parts[0])) {
+        wp_set_auth_cookie($parts[0]);
+    }
 }
