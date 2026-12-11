@@ -511,6 +511,39 @@ def classify_cve_type(cve: dict) -> str:
         if d.get("lang") == "en"
     ).lower()
 
+    # Head-phrase overrides, evaluated before the keyword loop.  The clause right
+    # after "vulnerable to" names the root cause; everything later explains
+    # impact.  Pure keyword order cannot tell them apart, and it typed the
+    # RepairBuddy arbitrary-file-deletion CVE (140258) as `rce` ("… which can
+    # easily lead to remote code execution when the right file is deleted") with
+    # a false `strong` from rce.eval/exec — a family that cannot delete a file.
+    # Delete-side coverage is open PR #214.
+    head = desc_text[:220]
+    if re.search(r"vulnerable to (?:an? )?(?:arbitrary |unauthenticated )?(?:file|directory) (?:deletion|delete)", head):
+        return "file_deletion"
+    # CWE-434 (Unrestricted Upload of File with Dangerous Type) is its own sink
+    # class.  Upload prose ends in "… allowing the execution of any PHP code",
+    # which matched the rce keywords and reported CAUGHT (elessi 133966,
+    # save-as-pdf 144060 — 2 cycles running before this).  The CWE is
+    # authoritative here, so it is consulted before keywords rather than in the
+    # fallback loop.  php/ has no upload rule (open PR #201) => no_mapping.
+    # Require an upload signal as well: CNAs also tag CWE-434 on write-to-cache
+    # + include RCE (LocateAndFilter 116625), which the rce keywords type
+    # correctly and which must not be demoted to the upload class.
+    if (re.search(r"\bupload|\$_files|move_uploaded_file|file type|file extension", desc_text)
+            and any("CWE-434" == (d.get("value") or "").upper()
+                    for w in cve.get("weaknesses") or []
+                    for d in w.get("description") or [])):
+        return "file_upload"
+    # "vulnerable to PHP Object Injection … via deserialization of untrusted
+    # input" is a deserialization sink, but the impact clause ("… may allow
+    # remote code execution depending on the chain") matched the rce keywords
+    # first and credited rce.eval/exec — JetAppointment 144346, where the real
+    # sink is maybe_unserialize() and the merged rule
+    # `…insecure_deserialization.getpost.unserialize.direct` does apply.
+    if re.search(r"vulnerable to (?:php )?object injection", head):
+        return "deserialization"
+
     type_keywords = {
         "sql_injection": ["sql injection", "sqli", "blind sql"],
         "xss": ["cross-site scripting", "xss", "reflected xss", "stored xss",
@@ -534,7 +567,12 @@ def classify_cve_type(cve: dict) -> str:
                       "file download", "arbitrary file disclosure",
                       "read the contents of arbitrary files", "read arbitrary files",
                       "read files outside"],
-        "lfi": ["local file inclusion", "path traversal", "directory traversal"],
+        "lfi": ["local file inclusion", "path traversal", "directory traversal",
+                # Wordfence (and AAM 7.0.11, CVE-2026-3420) writes "Local PHP
+                # File Inclusion"; the inserted "PHP" defeated every branch and
+                # the item fell through to idor via "bypass access controls".
+                # Still an include/require sink, so the lfi.* family applies.
+                "php file inclusion"],
         # Wordfence/WPScan open-redirect prose; CWE-601 is often absent, and
         # "does not validate a user-supplied URL before redirecting to it"
         # matched nothing, so these CVEs were dropped as UNCLASSIFIED.
@@ -586,8 +624,17 @@ def classify_cve_type(cve: dict) -> str:
                               "notification signature", "compute a valid",
                               "forged signature", "forge a valid",
                               "forgeable signature", "hmac"],
+        # Bare "nonce" used to be a keyword here, which dragged every
+        # "missing authorization / does not check a nonce before deleting"
+        # advisory into csrf and credited the three nonce rules — 14 of 22 csrf
+        # records in the 7d window on 2026-12-11, including the OTP-auth-bypass
+        # CVE-2026-119082 (otpa_nonce appears in its prose).  CSRF is the
+        # *cross-site* request shape; a genuine nonce-only advisory carries
+        # CWE-352, which the fallback map resolves to csrf after the real
+        # keywords miss.
         "csrf": ["cross-site request forgery", "csrf", "nonce check", "nonce checks",
-                 "capability or nonce", "nonce"],
+                 "capability or nonce", "nonce verification", "verify the nonce",
+                 "nonce is not verified"],
         "privilege_escalation": ["privilege escalation", "authentication bypass",
                                  "privilege", "capability check", "missing authorization",
                                  "missing authentication", "capabilit", "elevat",
@@ -1052,21 +1099,47 @@ def analyze_coverage(vuln_type: str, vuln_pattern: str, existing_rules: dict) ->
             "rule_patterns": ["csrf", "nonce"],
             "pattern_keywords": ["nonce", "verify", "wp_nonce"],
         },
+        # No creditable rule family today.  `coding-standards.auth.current_user_can`
+        # and `...auth.hardcoded_capability` are coding-standard lints (does this
+        # file call current_user_can at all / is the capability a literal), not
+        # taint checks for an object-level ownership decision: they matched every
+        # CWE-862/269 advisory and reported `partial (2 rules)`, which read as
+        # CAUGHT for 3 consecutive cycles (11 items on 2026-12-11 04:31 alone).
+        # The real class lives in open PR #268/#272 (CWE-862/639 request→record
+        # writes) and #73/#64/#79 (capability/role creation), so no_mapping is
+        # the honest verdict until one merges.  `global_override` does not exist
+        # in php/ either — it was a stale pattern name.
         "privilege_escalation": {
-            "rule_patterns": ["auth.", "capabilit", "global_override"],
+            "rule_patterns": [],
             "pattern_keywords": ["capability", "role", "privilege"],
         },
         "deserialization": {
             "rule_patterns": ["deserial", "unserialize"],
             "pattern_keywords": ["unserialize", "maybe_unserialize"],
         },
+        # Same debt as privilege_escalation: the only rule ids matching
+        # "auth."/"capabilit" are the two coding-standard lints, so every
+        # broken-access-control advisory (CWE-639/284/862/863) reported
+        # `partial (2 rules)` = false CAUGHT.  Object-level ownership needs a
+        # taint rule (open #268 request→record writes, #265 non-public posts,
+        # #238 attachment deletion), not a lint that fires on the presence of
+        # current_user_can() anywhere in the file.
         "idor": {
-            "rule_patterns": ["auth.", "current_user_can", "capabilit"],
+            "rule_patterns": [],
             "pattern_keywords": ["capability", "current_user_can", "authorization"],
         },
         "information_disclosure": {
             "rule_patterns": ["info_disclosure", "information"],
             "pattern_keywords": ["phpinfo", "var_dump", "print_r", "backtrace"],
+        },
+        # CWE-434 unrestricted upload: php/ still has no upload rule (open PR
+        # #201 `php-wordpress-file-upload-client-controlled-destination`), so
+        # whatever the pattern list grows into must be a real sink id.  Until
+        # then the class resolves to no_mapping instead of inheriting the
+        # rce.eval/exec family, which cannot see move_uploaded_file()/$_FILES.
+        "file_upload": {
+            "rule_patterns": ["file_upload", "move_uploaded_file"],
+            "pattern_keywords": ["move_uploaded_file", "upload", "$_files"],
         },
         # "Sensitive data written to a web-reachable file" (CWE-538).  The
         # debug-dump rules under info_disclosure.* only catch print_r/var_dump/
@@ -1097,6 +1170,13 @@ def analyze_coverage(vuln_type: str, vuln_pattern: str, existing_rules: dict) ->
 
     relevant_patterns = mapping.get("rule_patterns", [])
     relevant_keywords = mapping.get("pattern_keywords", [])
+
+    # An empty pattern list is a deliberate "no creditable rule exists yet"
+    # (idor / privilege_escalation / file_upload), not a silent zero.  Returning
+    # no_mapping keeps the item visible as MISSED instead of covered=False with
+    # no explanation.
+    if not relevant_patterns:
+        return {"covered": False, "coverage_type": "no_mapping", "matching_rules": []}
 
     # Find rules that match this vulnerability type by rule-id substring.
     # NOTE: an earlier version also matched free-text patterns scraped from the
