@@ -487,6 +487,12 @@ CWE_TYPE_MAP = {
     "CWE-306": "auth_bypass",
     "CWE-200": "information_disclosure",
     "CWE-538": "data_exposure",
+    # Predictable/attacker-chosen IV in CBC token decryption (Rencontre
+    # CVE-2026-118236 reads the IV and the ciphertext out of $_GET).  Its own
+    # class because privilege_escalation's keyword list claims every
+    # "authentication bypass" advisory and no rule family could see the shape;
+    # see the category_mapping note below.
+    "CWE-329": "auth_token_forgery",
     # CWE-601 was previously excluded as "not pattern-detectable", but the repo
     # now ships a taint rule for it (coding-standards/security/safe-redirect.yaml
     # -> redirect.unsafe_wp_redirect), so an open-redirect CVE is both
@@ -641,6 +647,22 @@ def classify_cve_type(cve: dict) -> str:
         "csrf": ["cross-site request forgery", "csrf", "nonce check", "nonce checks",
                  "capability or nonce", "nonce verification", "verify the nonce",
                  "nonce is not verified"],
+        # Forgeable-token auth bypass where the crypto call itself is the flaw:
+        # AES-CBC with an IV that arrives in the request (CVE-2026-118236
+        # Rencontre, "Authentication Bypass via CBC Bitflipping", decrypts
+        # base64_decode($_GET['rencoo']) with base64_decode($_GET['rencii']) and
+        # calls wp_set_auth_cookie()).  Must precede privilege_escalation, whose
+        # list contains "authentication bypass" and swallowed this advisory, and
+        # auth_bypass, whose only matches are the current_user_can /
+        # hardcoded_capability lints.  Mapping points at open PR #276
+        # (php/wordpress/auth/token_iv_from_request), so until it merges the
+        # verdict is no_mapping (MISSED) — the honest reading, not a drop.
+        "auth_token_forgery": ["cbc bitflipping", "cbc bit-flipping",
+                               "initialization vector", "iv bytes",
+                               "aes-256-cbc", "openssl_decrypt",
+                               "unauthenticated encryption",
+                               "without a message authentication code",
+                               "no message authentication code"],
         "privilege_escalation": ["privilege escalation", "authentication bypass",
                                  "privilege", "capability check", "missing authorization",
                                  "missing authentication", "capabilit", "elevat",
@@ -872,6 +894,15 @@ def classify_text_type(text: str) -> str:
         ("idor", ["insecure direct object reference", "idor",
                   "broken access control", "missing authorization",
                   "missing capability", "arbitrary post", "arbitrary option"]),
+        # CBC token whose IV/ciphertext come from the request (Rencontre
+        # CVE-2026-118236, "Authentication Bypass via CBC Bitflipping"): the
+        # crypto call is the flaw, so it gets its own class and must precede
+        # privilege_escalation, which claims every "authentication bypass"
+        # title.  Coverage maps to open PR #276.
+        ("auth_token_forgery", ["cbc bitflipping", "cbc bit-flipping",
+                                "initialization vector", "iv bytes",
+                                "aes-256-cbc", "openssl_decrypt",
+                                "unauthenticated encryption"]),
         ("privilege_escalation", ["privilege escalation", "subscriber", "contributor",
                                   "admin+", "authentication bypass",
                                   "broken authentication"]),
@@ -1165,6 +1196,14 @@ def analyze_coverage(vuln_type: str, vuln_pattern: str, existing_rules: dict) ->
         "auth_bypass": {
             "rule_patterns": ["auth.", "password", "login"],
             "pattern_keywords": ["auth", "login", "otp"],
+        },
+        # Forgeable CBC token: covered only by php/wordpress/auth/* — open PR
+        # #276 (token_iv_from_request).  Nothing in php/wordpress/ today carries
+        # "auth", so an unmapped class is the honest verdict rather than
+        # inheriting the auth_bypass lint credit.
+        "auth_token_forgery": {
+            "rule_patterns": ["token_iv_from_request"],
+            "pattern_keywords": ["openssl_decrypt", "initialization vector"],
         },
         # An open redirect is only "covered" by the SafeRedirect taint rule
         # (wp_redirect() fed from a superglobal, esc_url_raw/wp_sanitize_redirect
