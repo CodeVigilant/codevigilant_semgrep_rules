@@ -1,0 +1,50 @@
+rules:
+  # ============================================================================
+  # JWT / JOSE TOKEN CONTENT WRITTEN TO THE LOG — BEARER CREDENTIAL AND PII LEAK
+  # (CWE-532 Insertion of Sensitive Information into Log File)
+  # Generic shape: an exception handler or error branch logs the *content* of a
+  # JWS/JWE/JWT object — the serialized token (`getPayload()` /
+  # `getCompactSerialization()` / `getClaimsMap()`) — instead of just the fact
+  # that verification failed. The serialized payload carries the subject,
+  # display name, e-mail and any provider/context identifiers, and the compact
+  # serialization can be replayed wherever the signature is still trusted;
+  # either way the secret lands in files that are shipped off-host, indexed and
+  # retained far longer than the token itself.
+  # ============================================================================
+
+  - id: codevigilant.java.jenkins.logging.jwt-payload-logged
+    message: >-
+      The content of a JWT/JOSE token ($JWT.getPayload(),
+      $JWT.getCompactSerialization() or $JWT.getClaimsMap()) is written to a
+      log statement. The serialized payload contains the caller's identity and
+      PII, and the compact serialization is a replayable bearer credential, so
+      the value is exposed to every log sink (files, aggregators, backups) and
+      outlives the token's own lifetime (CWE-532). Log only a constant
+      reason/error id and, at most, a non-sensitive identifier; never the
+      payload, claims map or compact form of the token.
+    severity: ERROR
+    languages: [java]
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern-inside: $LOG.$LEVEL(...)
+              - pattern: $JWT.getPayload()
+          - patterns:
+              - pattern-inside: $LOG.$LEVEL(...)
+              - pattern: $JWT.getCompactSerialization()
+          - patterns:
+              - pattern-inside: $LOG.$LEVEL(...)
+              - pattern: $JWT.getClaimsMap()
+      - pattern-not-inside: |
+          $LOG.$LEVEL("...");
+    metadata:
+      category: security
+      cwe: "CWE-532: Insertion of Sensitive Information into Log File"
+      owasp: "A09:2021 - Security Logging and Monitoring Failures"
+      technology: jenkins
+      confidence: MEDIUM
+      references:
+        - https://cwe.mitre.org/data/definitions/532.html
+        - https://datatracker.ietf.org/doc/html/rfc7519
+      source: semgrep-rule-gap
+      license: MIT
