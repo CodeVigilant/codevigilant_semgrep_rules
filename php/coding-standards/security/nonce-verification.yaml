@@ -17,6 +17,46 @@ rules:
               if ( !empty($_POST[...]) ) { ... }
           - pattern: |
               if ( $_POST[...] ) { ... }
+      # A nonce check inside the same block suppresses the finding, including
+      #   if ( isset($_POST['x']) ) { if ( ! wp_verify_nonce(...) ) { wp_die(); } ... }
+      # `pattern-not-inside` alone only sees callers that enclose the whole block,
+      # so the negated inner guards have to be named explicitly.
+      - pattern-not: |
+          if ( isset($_POST[...]) ) { ... wp_verify_nonce(...); ... }
+      - pattern-not: |
+          if ( isset($_POST[...]) ) { ... check_admin_referer(...); ... }
+      - pattern-not: |
+          if ( isset($_POST[...]) ) { ... check_ajax_referer(...); ... }
+      - pattern-not: |
+          if ( isset($_POST[...]) ) { ... if ( ! wp_verify_nonce(...) ) { ... } ... }
+      - pattern-not: |
+          if ( isset($_POST[...]) ) { ... if ( ! check_admin_referer(...) ) { ... } ... }
+      - pattern-not: |
+          if ( isset($_POST[...]) ) { ... if ( ! check_ajax_referer(...) ) { ... } ... }
+      - pattern-not: |
+          if ( !empty($_POST[...]) ) { ... wp_verify_nonce(...); ... }
+      - pattern-not: |
+          if ( !empty($_POST[...]) ) { ... check_admin_referer(...); ... }
+      - pattern-not: |
+          if ( !empty($_POST[...]) ) { ... check_ajax_referer(...); ... }
+      - pattern-not: |
+          if ( !empty($_POST[...]) ) { ... if ( ! wp_verify_nonce(...) ) { ... } ... }
+      - pattern-not: |
+          if ( !empty($_POST[...]) ) { ... if ( ! check_admin_referer(...) ) { ... } ... }
+      - pattern-not: |
+          if ( !empty($_POST[...]) ) { ... if ( ! check_ajax_referer(...) ) { ... } ... }
+      - pattern-not: |
+          if ( $_POST[...] ) { ... wp_verify_nonce(...); ... }
+      - pattern-not: |
+          if ( $_POST[...] ) { ... check_admin_referer(...); ... }
+      - pattern-not: |
+          if ( $_POST[...] ) { ... check_ajax_referer(...); ... }
+      - pattern-not: |
+          if ( $_POST[...] ) { ... if ( ! wp_verify_nonce(...) ) { ... } ... }
+      - pattern-not: |
+          if ( $_POST[...] ) { ... if ( ! check_admin_referer(...) ) { ... } ... }
+      - pattern-not: |
+          if ( $_POST[...] ) { ... if ( ! check_ajax_referer(...) ) { ... } ... }
       - pattern-not-inside: |
           if ( wp_verify_nonce(...) ) { ... }
       - pattern-not-inside: |

@@ -107,3 +107,24 @@ function safe_include() {
 function safe_no_phpinfo() {
     $info = php_uname();
 }
+
+// ---------------------------------------------------------------------------
+// Safe CSRF handling — state change gated by a nonce check in the same block
+// (nested negated guard, the shape used by most WP admin-post handlers)
+// ---------------------------------------------------------------------------
+
+function safe_csrf_nested_negated_nonce() {
+    if (isset($_POST['mv_settings'])) {
+        if (!wp_verify_nonce(sanitize_key($_POST['mv_nonce']), 'mv_save')) {
+            wp_die('Invalid nonce');
+        }
+        set_transient('mv_create_settings', sanitize_text_field(wp_unslash($_POST['mv_settings'])), HOUR_IN_SECONDS);
+    }
+}
+
+function safe_csrf_nested_referer() {
+    if (isset($_POST['mv_flush'])) {
+        check_admin_referer('mv_flush', 'mv_nonce');
+        set_transient('mv_cache_flushed', time(), HOUR_IN_SECONDS);
+    }
+}
