@@ -19,6 +19,7 @@
 // codevigilant.php.coding-standards.info_disclosure.var_dump
 // codevigilant.php.coding-standards.lfi.dynamic_include
 // codevigilant.php.coding-standards.sqli.direct_db_query
+// codevigilant.php.coding-standards.csrf.nonce.missing_post
 // =============================================================================
 
 // ---------------------------------------------------------------------------
@@ -151,4 +152,14 @@ function vuln_direct_db_get_results() {
 
 function vuln_filter_default() {
     $val = filter_input(INPUT_GET, 'param', FILTER_DEFAULT);
+}
+
+// ---------------------------------------------------------------------------
+// CSRF — form processing with no nonce verification at all
+// ---------------------------------------------------------------------------
+
+function fail_csrf_no_nonce() {
+    if (isset($_POST['mv_settings'])) {
+        set_transient('mv_settings', sanitize_text_field(wp_unslash($_POST['mv_settings'])), HOUR_IN_SECONDS);
+    }
 }
