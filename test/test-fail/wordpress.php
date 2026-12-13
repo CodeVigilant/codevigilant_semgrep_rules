@@ -34,6 +34,8 @@
 // codevigilant.php.wordpress.ssrf.getpost.wp_remote.taint
 // codevigilant.php.wordpress.rce.getpost.file_get_contents_eval.chain
 // codevigilant.php.wordpress.insecure_deserialization.getpost.unserialize.direct
+// codevigilant.php.wordpress.csv_injection.export.tainted_cell
+// codevigilant.php.wordpress.csv_injection.export.unneutralized_writer
 // =============================================================================
 
 // ---------------------------------------------------------------------------
@@ -234,4 +236,23 @@ function vuln_rce_file_get_contents_eval() {
 function vuln_deserialize() {
     // EXPECTED: insecure_deserialization.getpost.unserialize.direct
     $obj = unserialize($_POST['data']);
+}
+
+// ---------------------------------------------------------------------------
+// CSV Injection (CWE-1236)
+// ---------------------------------------------------------------------------
+
+function vuln_csv_cell_from_post_title($post) {
+    // EXPECTED: csv_injection.export.tainted_cell
+    $fh = fopen('php://output', 'w');
+    fputcsv($fh, array(get_the_title($post), 'x'));
+}
+
+function vuln_export_rows_unneutralized($rows) {
+    // EXPECTED: csv_injection.export.unneutralized_writer
+    $fh = fopen('php://output', 'w');
+    fputcsv($fh, array('Title', 'Author'));
+    foreach ($rows as $row) {
+        fputcsv($fh, $row);
+    }
 }

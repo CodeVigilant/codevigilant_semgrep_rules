@@ -143,3 +143,20 @@ function safe_deserialize_json() {
     $raw = sanitize_text_field($_POST['data']);
     $obj = json_decode($raw, true);
 }
+
+// ---------------------------------------------------------------------------
+// CSV Injection — cells neutralised before they reach the export body
+// ---------------------------------------------------------------------------
+
+function safe_export_csv_neutralized($rows) {
+    $lines = array();
+    foreach ($rows as $row) {
+        $cells = array();
+        foreach ($row as $cell) {
+            $value = csv_neutralize($cell);
+            $cells[] = '"' . str_replace('"', '""', $value) . '"';
+        }
+        $lines[] = implode(',', $cells);
+    }
+    return implode("\r\n", $lines);
+}

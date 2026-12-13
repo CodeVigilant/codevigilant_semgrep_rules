@@ -1,0 +1,135 @@
+rules:
+  # ============================================================================
+  # CSV / SPREADSHEET FORMULA INJECTION (CWE-1236)
+  #
+  # A cell that begins with '=', '+', '-', '@' (or a leading TAB / CR) is evaluated
+  # as a formula by Excel and Google Sheets. WordPress exports routinely write post
+  # titles, author display names, term names and comment text into CSV files, so a
+  # Contributor-level author can plant a formula (DDE / HYPERLINK / WEBSERVICE) that
+  # runs when an administrator opens the downloaded file.
+  #
+  # Two rules:
+  #   * tainted_cell            - taint from request/post/comment data into fputcsv()
+  #   * unneutralized_writer    - an export helper writes rows with fputcsv() and no
+  #                               neutralisation step is visible in that function
+  #                               (covers row building that happens in a caller)
+  # ============================================================================
+
+  - id: codevigilant.php.wordpress.csv_injection.export.tainted_cell
+    languages: [php]
+    mode: taint
+    severity: HIGH
+    message: >-
+      Post content or request data reaches fputcsv() without spreadsheet formula
+      neutralisation. A cell that begins with '=', '+', '-', '@' (or a leading TAB/CR) is
+      evaluated as a formula by Excel / Google Sheets, so an author-level user can turn an
+      exported CSV into code execution on the workstation that opens it (CSV injection,
+      CWE-1236). Prefix dangerous cells with a single quote (a neutralize()/csv_escape()
+      helper) before writing them.
+    metadata:
+      category: security
+      cwe: "CWE-1236: Improper Neutralization of Formula Elements in a CSV File"
+      owasp: "A03:2021 - Injection"
+      technology: wordpress
+      confidence: HIGH
+      references:
+        - https://owasp.org/www-community/attacks/CSV_Injection
+        - https://developer.wordpress.org/apis/security/data-validation/
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $_GET[$KEY]
+              - pattern: $_POST[$KEY]
+              - pattern: $_REQUEST[$KEY]
+              - pattern: get_the_title(...)
+              - pattern: get_the_content(...)
+              - pattern: get_the_excerpt(...)
+              - pattern: get_the_author(...)
+              - pattern: get_post_field(...)
+              - pattern: get_comment_text(...)
+              - pattern: comment_text(...)
+              - pattern: $POST->post_content
+              - pattern: $COMMENT->comment_content
+    pattern-sanitizers:
+      - patterns:
+          - pattern-either:
+              - pattern: neutralize(...)
+              - pattern: neutralise(...)
+              - pattern: csv_escape(...)
+              - pattern: escape_csv(...)
+              - pattern: sanitize_csv(...)
+              - pattern: csv_safe(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: fputcsv($FH, $ROWS);
+              - pattern: fputcsv($FH, $ROWS, ...);
+          - focus-metavariable: $ROWS
+
+  - id: codevigilant.php.wordpress.csv_injection.export.unneutralized_writer
+    languages: [php]
+    mode: search
+    severity: WARNING
+    message: >-
+      An export/download routine writes CSV rows with fputcsv() and no spreadsheet-formula
+      neutralisation step is visible in that function. If any cell carries post content, a
+      comment, a term or display name, or request data, opening the exported file in Excel /
+      Google Sheets evaluates it as a formula (CSV injection, CWE-1236). Neutralise every
+      cell before it reaches the writer - prefix one quote when the first character is '=',
+      '+', '-', '@', TAB or CR.
+    metadata:
+      category: security
+      cwe: "CWE-1236: Improper Neutralization of Formula Elements in a CSV File"
+      owasp: "A03:2021 - Injection"
+      technology: wordpress
+      confidence: MEDIUM
+      references:
+        - https://owasp.org/www-community/attacks/CSV_Injection
+        - https://developer.wordpress.org/apis/security/data-validation/
+    patterns:
+      - pattern-inside: |
+          function $FUNC(...) {
+            ...
+          }
+      - metavariable-regex:
+          metavariable: $FUNC
+          regex: (?i).*(export|download).*
+      - pattern-either:
+          - pattern: fputcsv($FH, $ROWS);
+          - pattern: fputcsv($FH, $ROWS, ...);
+      - pattern-not-inside: |
+          function $GUARDED(...) {
+            ...
+            neutralize(...);
+            ...
+          }
+      - pattern-not-inside: |
+          function $GUARDED(...) {
+            ...
+            neutralise(...);
+            ...
+          }
+      - pattern-not-inside: |
+          function $GUARDED(...) {
+            ...
+            csv_escape(...);
+            ...
+          }
+      - pattern-not-inside: |
+          function $GUARDED(...) {
+            ...
+            escape_csv(...);
+            ...
+          }
+      - pattern-not-inside: |
+          function $GUARDED(...) {
+            ...
+            sanitize_csv(...);
+            ...
+          }
+      - pattern-not-inside: |
+          function $GUARDED(...) {
+            ...
+            csv_safe(...);
+            ...
+          }
