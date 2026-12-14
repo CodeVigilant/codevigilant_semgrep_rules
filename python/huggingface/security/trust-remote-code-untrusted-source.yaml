@@ -1,0 +1,48 @@
+rules:
+  # ============================================================================
+  # REMOTE CODE ENABLED ON A RUNTIME-CHOSEN MODEL ARTIFACT
+  # (CWE-94 Improper Control of Generation of Code / CWE-829 Inclusion of
+  #  Functionality from Untrusted Control Sphere)
+  # Generic shape: a model/config loader is called with `trust_remote_code=True`
+  # while its source argument is NOT a hard-coded literal — it comes from argv, an
+  # environment variable, a config value or a path supplied by the caller. The
+  # loader then resolves the artifact's own `auto_map` and imports the referenced
+  # module, so the artifact supplies the Python that executes in-process: no
+  # sandbox, no integrity check, no interactive confirmation. When the source is
+  # chosen at runtime, control of the artifact is code execution in the loading
+  # process (build agents, notebooks, CLI harnesses, data pipelines).
+  # ============================================================================
+
+  - id: codevigilant.python.huggingface.security.trust-remote-code-untrusted-source
+    message: >-
+      `trust_remote_code=True` is passed to a model/config loader whose source
+      argument is not a hard-coded literal ($SRC). The loader resolves the
+      artifact's `auto_map` and imports the referenced module, so the artifact
+      itself supplies Python that runs in this process with no sandbox and no
+      integrity check. Because the source is runtime-chosen, control of that
+      artifact is code execution here (CWE-94/CWE-829). Keep the model source a
+      literal pinned to a content-addressed revision, or load the artifact
+      without remote code (convert the custom architecture to a built-in one).
+    severity: ERROR
+    languages: [python]
+    patterns:
+      - pattern-either:
+          - pattern: $CLS.from_pretrained($SRC, ..., trust_remote_code=True, ...)
+          - pattern: $CLS.from_config($SRC, ..., trust_remote_code=True, ...)
+      - pattern-not: $CLS.from_pretrained("...", ..., trust_remote_code=True, ...)
+      - pattern-not: $CLS.from_config("...", ..., trust_remote_code=True, ...)
+      - pattern-not: $CLS.from_pretrained(f"...", ..., trust_remote_code=True, ...)
+      - pattern-not: $CLS.from_config(f"...", ..., trust_remote_code=True, ...)
+    metadata:
+      category: security
+      cwe: "CWE-94: Improper Control of Generation of Code ('Code Injection')"
+      owasp: "A08:2021 - Software and Data Integrity Failures"
+      technology: huggingface-transformers
+      confidence: MEDIUM
+      references:
+        - https://cwe.mitre.org/data/definitions/94.html
+        - https://cwe.mitre.org/data/definitions/829.html
+        - https://huggingface.co/docs/hub/security
+        - https://huggingface.co/docs/transformers/main/en/models#model-sharing-and-uploading
+      source: semgrep-rule-gap
+      license: MIT
