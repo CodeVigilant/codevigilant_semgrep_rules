@@ -1,0 +1,47 @@
+rules:
+  # ============================================================================
+  # FIXED-NAME PATH UNDER THE SYSTEM TEMP DIRECTORY (CWE-377 Insecure
+  # Temporary File, CWE-59 symlink following)
+  # Generic shape: a path inside the shared process temp directory
+  # (tempfile.gettempdir()) is built from a fixed literal name instead of an
+  # unpredictable one. Any other local account that can write to the shared
+  # temp directory can pre-create that exact path, typically as a symlink to a
+  # file it cannot otherwise write, and a later open/write through that path
+  # follows the link under the process's privileges (no O_NOFOLLOW / O_EXCL).
+  # Correct pattern: tempfile.mkdtemp() / tempfile.NamedTemporaryFile()
+  # (unpredictable name, created atomically) or a per-user private 0700 dir.
+  # ============================================================================
+
+  - id: codevigilant.python.file-write.fixed-tmp-path.symlink-follow
+    message: >-
+      A path inside the shared system temp directory (tempfile.gettempdir()) is
+      built from a fixed literal file or directory name. Any other local
+      account can pre-create that exact path (typically as a symlink), and a
+      later open/write through the path follows it under this process's
+      privileges (CWE-377/CWE-59). Use tempfile.mkdtemp() /
+      tempfile.NamedTemporaryFile() so the name is unpredictable and created
+      atomically, or a private directory with owner-only permissions.
+    severity: ERROR
+    languages: [python]
+    patterns:
+      - pattern-either:
+          - pattern: Path(tempfile.gettempdir()) / $NAME
+          - pattern: os.path.join(tempfile.gettempdir(), $NAME)
+          - pattern: tempfile.gettempdir() + $NAME
+      - metavariable-regex:
+          metavariable: $NAME
+          regex: '^\s*["''][^"'']*["'']\s*$'
+    metadata:
+      category: security
+      cwe: "CWE-377: Insecure Temporary File"
+      owasp: "A01:2021 - Broken Access Control"
+      technology:
+        - python
+      confidence: MEDIUM
+      references:
+        - https://cwe.mitre.org/data/definitions/377.html
+        - https://cwe.mitre.org/data/definitions/59.html
+        - https://docs.python.org/3/library/tempfile.html#tempfile.gettempdir
+        - https://docs.python.org/3/library/tempfile.html#tempfile.mkdtemp
+      source: semgrep-rule-gap
+      license: MIT
