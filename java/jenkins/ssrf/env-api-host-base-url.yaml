@@ -1,0 +1,58 @@
+rules:
+  # ============================================================================
+  # ENVIRONMENT-DERIVED API HOST PASSED TO A SHARED BASE-URL SETTER (CWE-918
+  # SSRF / CWE-522 Insufficiently Protected Credentials)
+  # Generic shape: a plugin reads an API base URL / host from the build or
+  # process environment (`$ENV.get(...)`, `System.getenv(...)`) — a value a job
+  # author, a build parameter or a pipeline environment can supply — and passes
+  # it to the setter of a shared/static API-base field (`$API.setHost($X)` and
+  # friends) without checking the value against a fixed allowlist. Every later
+  # request built from that base URL uses the same HTTP client that attaches the
+  # stored server credential, so the credential follows the attacker-chosen
+  # host and any server answer becomes a local path/URL the plugin acts on.
+  # ============================================================================
+
+  - id: codevigilant.java.jenkins.ssrf.env-api-host.unvalidated-base-url
+    message: >-
+      An API host/base URL is taken from the environment
+      (`$ENV.get(...)` / `System.getenv(...)`) and assigned to a shared
+      base-URL setter without validation. Environment values are influenced by
+      build parameters, pipeline scripts and job configuration, so the
+      credentials attached by the HTTP client built on this host can be sent to
+      a host of the attacker's choosing, and values returned by that host are
+      trusted by subsequent logic (CWE-918 / CWE-522). Do not accept the API
+      host from build/process environment: keep a fixed default, restrict the
+      value to an allowlisted origin (scheme, host, port) and reject anything
+      else before storing it.
+    severity: ERROR
+    languages: [java]
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $ENV.get(...)
+          - pattern: System.getenv(...)
+          - pattern: System.getProperty(...)
+    pattern-sinks:
+      - pattern-either:
+          - pattern: $API.setHost($X)
+          - pattern: $API.setBaseUrl($X)
+          - pattern: $API.setBaseURL($X)
+          - pattern: $API.setApiUrl($X)
+          - pattern: $API.setApiURL($X)
+          - pattern: $API.setEndpoint($X)
+          - pattern: $API.setHostname($X)
+    pattern-sanitizers:
+      - pattern: $ANY.replaceAll("...", "...")
+      - pattern: $ANY.replace("...", "...")
+    metadata:
+      category: security
+      cwe: "CWE-918: Server-Side Request Forgery (SSRF)"
+      owasp: "A10:2021 - Server-Side Request Forgery (SSRF)"
+      technology: jenkins
+      confidence: MEDIUM
+      references:
+        - https://cwe.mitre.org/data/definitions/918.html
+        - https://cwe.mitre.org/data/definitions/522.html
+        - https://www.jenkins.io/doc/developer/security/
+      source: semgrep-rule-gap
+      license: MIT
