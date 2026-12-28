@@ -37,6 +37,17 @@ rules:
               public FormValidation $M(..., @QueryParameter(...) $T $V, ...) {
                 ...
               }
+          # Legacy Stapler signature: the request object is passed directly and
+          # the value is read via req.getParameter(...), so no parameter carries
+          # a @QueryParameter annotation.
+          - pattern: |
+              public FormValidation $M(StaplerRequest $REQ, StaplerResponse $RSP, ...) {
+                ...
+              }
+          - pattern: |
+              public FormValidation $M(..., StaplerRequest $REQ, StaplerResponse $RSP, ...) {
+                ...
+              }
       - metavariable-regex:
           metavariable: $M
           regex: ^do[A-Z][A-Za-z0-9_]*$
