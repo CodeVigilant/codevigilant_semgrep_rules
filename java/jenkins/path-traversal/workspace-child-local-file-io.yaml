@@ -1,0 +1,55 @@
+rules:
+  # ============================================================================
+  # WORKSPACE-ESCAPING FilePath.child() USED FOR CONTROLLER-SIDE FILE I/O
+  # (CWE-22 Path Traversal / CWE-59 Improper Link Resolution)
+  # Generic shape: a build step resolves a path inside the build workspace via
+  # `$FP.child($REL)` where `$REL` derives from an attacker-influenceable value
+  # (job configuration field, build parameter, environment/workspace content),
+  # then hands the resulting FilePath's remote path STRING
+  # (`$FP.child($REL).getRemote()`) to a controller-side java.io file API
+  # (`new File(...)`). The remote-workspace path string is resolved against the
+  # CONTROLLER's own filesystem (no channel-aware byte transfer, e.g.
+  # FilePath.read()), so a value like "/etc/passwd" or "d/../../../x" escapes
+  # the workspace and reads, writes, or uploads arbitrary paths on the
+  # controller under the Jenkins service user. The correct pattern is
+  # `$FP.read()` / `$FP.write(...)` which streams bytes between nodes, plus a
+  # containment check confining `$REL` under the base before use.
+  # ============================================================================
+
+  - id: codevigilant.java.jenkins.path-traversal.workspace-child-local-file-io
+    message: >-
+      A FilePath is built as $FP.child($REL) where `$REL` is a non-literal
+      (attacker-influenceable) value and the resulting path (or the
+      getRemote() string of it) is then used in controller-side java.io file
+      I/O. On a controller-executed build the path is resolved against the
+      controller filesystem, so an absolute or `..`-escaping value reads,
+      writes, or exfiltrates arbitrary paths on the controller under the
+      Jenkins service user (CWE-22/CWE-59). Use channel-aware transfer
+      (FilePath.read()/write()) and verify the resolved path is contained
+      under the intended base directory (normalize + prefix/isUnder check)
+      before any controller-side File use.
+    severity: ERROR
+    languages: [java]
+    patterns:
+      - pattern-either:
+          - pattern: $FP.child($REL)
+          - pattern: $X = $FP.child($REL)
+          - pattern: new File($FP.child($REL).getRemote())
+          - pattern: new File($X.getRemote())
+      - metavariable-regex:
+          metavariable: $REL
+          regex: '(?![ ]*\"[^\"]*\")[A-Za-z_][A-Za-z0-9_.A-Za-z0-9()]*(\$)?[A-Za-z0-9_$.()]*'
+      - pattern-not: $FP.child("...")
+      - pattern-not: $X = $FP.child("...")
+      - pattern-not: new File($FP.child("...").getRemote())
+    metadata:
+      category: security
+      cwe: "CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')"
+      owasp: "A01:2021 - Broken Access Control"
+      technology: jenkins
+      confidence: MEDIUM
+      references:
+        - https://cwe.mitre.org/data/definitions/22.html
+        - https://www.jenkins.io/doc/developer/security/access-control/sandbox/
+      source: semgrep-rule-gap
+      license: MIT
