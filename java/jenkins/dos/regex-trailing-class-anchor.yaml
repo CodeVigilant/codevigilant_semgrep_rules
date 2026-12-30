@@ -1,0 +1,39 @@
+rules:
+  # ============================================================================
+  # JAVA — DENIAL OF SERVICE (quadratic regex on an end-anchored char class)
+  #
+  # A regex literal that ends with a quantified character class anchored to
+  # end-of-input, e.g. "['\"(),;]+$", is quadratic: when the input has a long
+  # run of characters of the class that does not reach the end of the string,
+  # the greedy quantifier backtracks once per character and the engine restarts
+  # at every offset. Applied to a long attacker-influenced value (a log line, a
+  # request field, a message body) one value pins the thread for minutes.
+  #
+  # Generic code shape only; no project, file or bug specifics.
+  # ============================================================================
+  - id: codevigilant.java.jenkins.dos.regex-trailing-class-anchor
+    message: >-
+      Regex literal ends with a quantified character class anchored to the end of the input
+      (e.g. "[...]+$"). On a long string that does not end with a character of the class this
+      backtracks once per character at every offset (quadratic, CWE-1333) and can pin a thread
+      when the input is attacker-influenced. Strip the run with an index loop, anchor the class
+      to a specific prefix, or make the quantifier possessive ("++").
+    severity: WARNING
+    languages: [java]
+    patterns:
+      - pattern: |
+          java.util.regex.Pattern.compile($RE, ...)
+      - metavariable-regex:
+          metavariable: $RE
+          regex: '^"[^^].*[\]\)](?<![+*])[+*]\$\s*"\s*$'
+    metadata:
+      category: security
+      cwe: "CWE-1333: Inefficient Regular Expression Complexity"
+      owasp: "A05:2021 - Security Misconfiguration"
+      technology: java
+      confidence: MEDIUM
+      references:
+        - https://owasp.org/www-community/attacks/Regular_expression_Denial_of_Service_-_ReDoS
+        - https://cwe.mitre.org/data/definitions/1333.html
+      source: codevigilant
+      license: MIT
