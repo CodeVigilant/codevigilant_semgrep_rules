@@ -37,6 +37,7 @@
 // codevigilant.php.wordpress.authorization.ajax.missing_capability.option_write
 // codevigilant.php.wordpress.authorization.ajax.missing_capability.term_write
 // codevigilant.php.wordpress.authorization.ajax.missing_capability.db_write
+// codevigilant.php.wordpress.authorization.ajax.missing_capability.transient_write
 // =============================================================================
 
 // ---------------------------------------------------------------------------
@@ -268,4 +269,12 @@ function vuln_ajax_db_write_admin_referer() {
     global $wpdb;
     check_admin_referer('plugin_save_row');
     $wpdb->update($wpdb->prefix . 'plugin_rows', array('value' => $_POST['value']), array('id' => (int) $_POST['id']));
+}
+
+function vuln_ajax_transient_write_nonce_only() {
+    // EXPECTED: authorization.ajax.missing_capability.transient_write
+    check_ajax_referer('wps-hide-login-dismissible-notice');
+    $option_name = sanitize_text_field($_POST['option_name']);
+    $dismissible_length = sanitize_text_field($_POST['dismissible_length']);
+    set_site_transient($option_name, $dismissible_length, DAY_IN_SECONDS);
 }

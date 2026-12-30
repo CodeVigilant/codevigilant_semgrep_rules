@@ -277,3 +277,91 @@ rules:
       references:
         - https://developer.wordpress.org/plugins/security/checking-user-capabilities/
         - https://developer.wordpress.org/reference/classes/wpdb/
+
+  - id: codevigilant.php.wordpress.authorization.ajax.missing_capability.transient_write
+    languages: [php]
+    severity: ERROR
+    mode: search
+    message: |
+      AJAX handler writes or deletes a transient after verifying only a nonce.
+      A nonce is per-user, not per-capability: any logged-in account (Subscriber
+      included) can mint a valid nonce from any page that prints it and pass
+      this check. When the transient key is request-controlled, a low-privilege
+      user can overwrite transients used by WordPress core or other plugins.
+      Add current_user_can() with the capability the action requires before the
+      transient write.
+    patterns:
+      - pattern-either:
+          - pattern: set_transient(...)
+          - pattern: set_site_transient(...)
+          - pattern: delete_transient(...)
+          - pattern: delete_site_transient(...)
+      - pattern-either:
+          - pattern-inside: |
+              function $F(...) {
+                ...
+                check_ajax_referer(...);
+                ...
+              }
+          - pattern-inside: |
+              function $F(...) {
+                ...
+                if (<... check_ajax_referer(...) ...>) { ... }
+                ...
+              }
+          - pattern-inside: |
+              function $F(...) {
+                ...
+                check_admin_referer(...);
+                ...
+              }
+          - pattern-inside: |
+              function $F(...) {
+                ...
+                if (<... check_admin_referer(...) ...>) { ... }
+                ...
+              }
+          - pattern-inside: |
+              function $F(...) {
+                ...
+                wp_verify_nonce(...);
+                ...
+              }
+          - pattern-inside: |
+              function $F(...) {
+                ...
+                if (<... wp_verify_nonce(...) ...>) { ... }
+                ...
+              }
+      - pattern-not-inside: |
+          function $F(...) {
+            ...
+            current_user_can(...);
+            ...
+          }
+      - pattern-not-inside: |
+          function $F(...) {
+            ...
+            if (<... current_user_can(...) ...>) { ... }
+            ...
+          }
+      - pattern-not-inside:
+          patterns:
+            - pattern: |
+                function $F(...) {
+                  ...
+                  $CALLER->$M(...);
+                  ...
+                }
+            - metavariable-regex:
+                metavariable: $M
+                regex: (?i)(check|verify|require|assert|ensure|validate|confirm).*(cap|permission|auth|privilege)
+    metadata:
+      category: security
+      cwe: "CWE-862: Missing Authorization"
+      owasp: "A01:2021 - Broken Access Control"
+      technology: wordpress
+      confidence: MEDIUM
+      references:
+        - https://developer.wordpress.org/plugins/security/checking-user-capabilities/
+        - https://developer.wordpress.org/reference/functions/set_site_transient/

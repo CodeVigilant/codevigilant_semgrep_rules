@@ -170,3 +170,12 @@ function safe_ajax_db_write_with_helper_guard() {
         $wpdb->update($wpdb->prefix . 'plugin_rows', array('value' => sanitize_text_field($_POST['value'])), array('id' => (int) $_POST['id']));
     }
 }
+
+function safe_ajax_transient_write_with_capability() {
+    check_ajax_referer('plugin_dismiss_notice', 'security');
+    if ( ! current_user_can($this->required_capability) ) {
+        wp_die();
+    }
+    $option_name = sanitize_text_field($_POST['option_name']);
+    set_site_transient($option_name, 'forever', 0);
+}
